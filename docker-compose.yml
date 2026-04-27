@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # Development environment
+  dev:
+    image: shivjaweb/expo-native-ecom:latest
+    ports:
+      - "8081:8081"
+      - "19000:19000"
+      - "19001:19001"
+      - "19002:19002"
+    environment:
+      - NODE_ENV=development
+      - EXPO_DEV_CLIENT_LISTEN_ADDRESS=0.0.0.0
+      - EXPO_NO_DOTENV=1
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - ~/.expo:/root/.expo
+    command: npm start
+
+  # Production build
+  build:
+    image: shivjaweb/expo-native-ecom:latest
+    environment:
+      - NODE_ENV=production
+    volumes:
+      - ./build:/app/dist
+    command: npx expo export:embed --platform all --dev false --output-dir /app/dist
+
+  # Web server for production
+  web:
+    image: shivjaweb/expo-native-ecom:production
+    ports:
+      - "80:80"
+    depends_on:
+      - build
+
+  # Android build environment
+  android-build:
+    image: shivjaweb/expo-native-ecom:android
+    environment:
+      - JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+      - ANDROID_HOME=/opt/android-sdk
+      - ANDROID_SDK_ROOT=/opt/android-sdk
+    volumes:
+      - ./android:/app/android
+      - ~/.gradle:/root/.gradle
+    command: |
+      sh -c "
+        cd android &&
+        ./gradlew assembleRelease
+      "

@@ -1,0 +1,52 @@
+name: Build and Dockerize
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Run tests
+      run: npm test
+
+  build-docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Build Docker image
+      run: |
+        docker build -t expo-app:${{ github.sha }} .
+        docker tag expo-app:${{ github.sha }} expo-app:latest
+    
+    - name: Build APK
+      run: |
+        docker build -f Dockerfile.android -t expo-app:android .
+        docker run --rm -v $(pwd)/build:/output expo-app:android cp /app-release.apk /output/
+    
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: app-release.apk
+        path: build/app-release.apk
+    
+    - name: Push to registry (if main)
+      if: github.ref == 'refs/heads/main'
+      run: |
+        echo ${{ secrets.DOCKER_PASSWORD }} | docker login -u ${{ secrets.DOCKER_USERNAME }} --password-stdin
+        docker push expo-app:latest

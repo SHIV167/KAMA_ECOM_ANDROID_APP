@@ -1,0 +1,28 @@
+{
+  "cli": {
+    "version": ">= 7.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "node": "20.11.0",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com",
+        "EXPO_PUBLIC_API_URL_HOST": "mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com"
+      }
+    },
+    "production": {
+      "node": "20.11.0",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com",
+        "EXPO_PUBLIC_API_URL_HOST": "mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com"
+      }
+    }
+  }
+}

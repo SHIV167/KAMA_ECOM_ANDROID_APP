@@ -1,0 +1,77 @@
+{
+  "expo": {
+    "name": "TRENDSQUICKKART",
+    "slug": "trendsquickkart",
+    "scheme": "shivayurveda",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash_icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.shivayurveda.nativeapp",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive_icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": false,
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com",
+              "pathPrefix": "/reset-password"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        },
+        {
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "shivayurveda",
+              "host": "*"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#ad3132",
+      "barStyle": "light-content"
+    },
+    "androidNavigationBar": {
+      "backgroundColor": "#ad3132",
+      "barStyle": "light-content"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-font",
+      "./plugins/withNdkVersion",
+      "./plugins/withDynamicApiUrl",
+      "./plugins/withFirebaseModules",
+      "@react-native-firebase/app"
+    ],
+    "owner": "shivjhapersonal",
+    "extra": {
+      "apiUrl": "https://mern-native-ecom-2026-reduxtoolkit-ve2y.onrender.com"
+    }
+  }
+}

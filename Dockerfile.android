@@ -1,0 +1,68 @@
+# Dockerfile with Android SDK for building APKs
+FROM node:20-alpine AS android-base
+
+# Install Android build dependencies
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    openjdk17 \
+    git \
+    unzip \
+    wget \
+    curl \
+    expect
+
+# Set JAVA_HOME
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+ENV PATH="$PATH:/usr/lib/jvm/java-17-openjdk/bin"
+
+# Install Android SDK
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH="$PATH:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools"
+
+# Download and install Android SDK
+RUN wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip && \
+    unzip -q /tmp/cmdline-tools.zip -d /opt/android-sdk && \
+    mkdir -p /opt/android-sdk/cmdline-tools/latest && \
+    mv /opt/android-sdk/cmdline-tools/cmdline-tools/* /opt/android-sdk/cmdline-tools/latest/ && \
+    rm -rf /opt/android-sdk/cmdline-tools/cmdline-tools /tmp/cmdline-tools.zip
+
+# Accept licenses and install required packages
+RUN yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses && \
+    /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager \
+    "platform-tools" \
+    "platforms;android-36" \
+    "build-tools;36.0.0" \
+    "ndk;26.1.10909125"
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY tsconfig.json ./
+COPY tailwind.config.js ./
+COPY metro.config.cjs ./
+COPY babel.config.js ./
+
+# Install dependencies
+RUN npm ci --only=production
+
+# Copy source code
+COPY . .
+
+# Copy Android project
+COPY android ./android
+
+# Set NDK version
+ENV ANDROID_NDK_VERSION=26.1.10909125
+ENV NDK_VERSION=26.1.10909125
+
+# Build APK
+RUN cd android && \
+    ./gradlew assembleRelease
+
+# Expose APK
+FROM scratch AS apk
+COPY --from=android-base /app/android/app/build/outputs/apk/release/app-release.apk /app-release.apk

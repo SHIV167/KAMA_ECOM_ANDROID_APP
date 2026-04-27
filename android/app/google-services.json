@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "368232272369",
+    "project_id": "dukan-e99f0",
+    "storage_bucket": "dukan-e99f0.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:368232272369:android:8acae63a90aab51600f450",
+        "android_client_info": {
+          "package_name": "com.shivayurveda.nativeapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "368232272369-ejhni0181j0at6p3jcl9tsn526eu7mg9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNLfLmlOK8bzS7gpDGQ7RjDUW_uT-wA-c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "368232272369-ejhni0181j0at6p3jcl9tsn526eu7mg9.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "368232272369-ufloc66d4ubtgdprm6diffrqdsoocihs.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.shivayurveda.nativeapp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

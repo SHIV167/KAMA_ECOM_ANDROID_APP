@@ -1,0 +1,669 @@
+import React, { useMemo, useState, useCallback } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  UIManager,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useQuery } from '@tanstack/react-query';
+import MobileHeader from '../components/MobileHeader';
+import { apiRequest } from '../lib/api';
+
+// Enable LayoutAnimation for Android
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+type Errors = Record<string, string>;
+
+type ConfigResponse = {
+  googleMapsApiKey?: string;
+};
+
+// Country options
+const COUNTRIES = [
+  'India', 'United States', 'United Kingdom', 'Canada', 'Australia',
+  'UAE', 'Singapore', 'Germany', 'France', 'Japan', 'Other'
+];
+
+// Contact methods data with modern styling
+const CONTACT_METHODS = [
+  {
+    id: 'call',
+    icon: 'call' as const,
+    title: 'Call Us',
+    value: '1800-123-2031',
+    description: 'Toll-free, 24/7 support',
+    action: 'tel:18001232031',
+    gradient: ['#059669', '#10b981'],
+    available: true,
+  },
+  {
+    id: 'whatsapp',
+    icon: 'logo-whatsapp' as const,
+    title: 'WhatsApp',
+    value: '+91 80012 32031',
+    description: 'Quick responses',
+    action: 'https://wa.me/918001232031',
+    gradient: ['#25D366', '#128C7E'],
+    available: true,
+  },
+  {
+    id: 'email',
+    icon: 'mail' as const,
+    title: 'Email Us',
+    value: 'care@kamaayurveda.in',
+    description: 'Reply within 24hrs',
+    action: 'mailto:care@kamaayurveda.in',
+    gradient: ['#3b82f6', '#2563eb'],
+    available: true,
+  },
+  {
+    id: 'chat',
+    icon: 'chatbubbles' as const,
+    title: 'Live Chat',
+    value: '10AM - 7PM IST',
+    description: 'Instant support',
+    action: null,
+    gradient: ['#8b5cf6', '#7c3aed'],
+    available: false,
+  },
+];
+
+// FAQ Section
+const FAQ_ITEMS = [
+  {
+    question: 'What are your business hours?',
+    answer: 'We are available Monday through Sunday, from 10:00 AM to 7:00 PM IST. Our toll-free helpline operates 24/7 for urgent queries.',
+  },
+  {
+    question: 'How can I track my order?',
+    answer: 'You can track your order through the "My Orders" section in your account. Order confirmation emails also contain tracking links.',
+  },
+  {
+    question: 'Do you offer international shipping?',
+    answer: 'Yes! We ship to over 50 countries worldwide. Shipping costs and delivery times vary by location.',
+  },
+  {
+    question: 'What is your return policy?',
+    answer: 'We offer a 30-day return policy for unopened products. Returns are free within India. International returns may incur shipping costs.',
+  },
+];
+
+export default function ContactScreen() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [country, setCountry] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [errors, setErrors] = useState<Errors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [expandedFaq, setExpandedFaq] = useState<string | null>(null);
+
+  // Fetch config for Google Maps API key
+  const { data: config } = useQuery<ConfigResponse>({
+    queryKey: ['config'],
+    queryFn: async () => apiRequest<ConfigResponse>('GET', '/api/config', undefined, { auth: false }),
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const googleMapsApiKey = config?.googleMapsApiKey;
+
+  const trimmed = useMemo(
+    () => ({
+      name: name.trim(),
+      email: email.trim(),
+      country: country.trim(),
+      mobile: mobile.trim(),
+      subject: subject.trim(),
+      message: message.trim(),
+    }),
+    [name, email, country, mobile, subject, message]
+  );
+
+  const validate = () => {
+    const next: Errors = {};
+
+    if (!trimmed.name) next.name = 'Name must be at least 2 characters';
+    else if (trimmed.name.length < 2) next.name = 'Name must be at least 2 characters';
+
+    if (!trimmed.email) next.email = 'Please enter a valid email address';
+    else {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed.email);
+      if (!emailOk) next.email = 'Please enter a valid email address';
+    }
+
+    if (!trimmed.country) next.country = 'Please select a country';
+
+    if (!trimmed.mobile) next.mobile = 'Please enter a valid mobile number';
+    else {
+      const digits = trimmed.mobile.replace(/\D/g, '');
+      if (digits.length < 8 || digits.length > 15) next.mobile = 'Please enter a valid mobile number';
+    }
+
+    if (!trimmed.subject) next.subject = 'Subject must be at least 3 characters';
+    else if (trimmed.subject.length < 3) next.subject = 'Subject must be at least 3 characters';
+
+    if (!trimmed.message) next.message = 'Message must be at least 10 characters';
+    else if (trimmed.message.length < 10) next.message = 'Message must be at least 10 characters';
+
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const submit = async () => {
+    if (isSubmitting) return;
+
+    if (!validate()) {
+      Toast.show({
+        type: 'error',
+        text1: 'Please fix the errors',
+        text2: 'Some fields are missing or invalid.',
+        position: 'bottom',
+        visibilityTime: 2500,
+        autoHide: true,
+        bottomOffset: 100,
+      });
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const withTimeout = <T,>(p: Promise<T>, ms: number) => {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Request timed out. Please try again.')), ms);
+        });
+        return Promise.race([p, timeout]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+      };
+
+      await withTimeout(
+        apiRequest(
+          'POST',
+          '/api/contacts',
+          {
+            name: trimmed.name,
+            email: trimmed.email,
+            country: trimmed.country,
+            mobile: trimmed.mobile,
+            subject: trimmed.subject,
+            message: trimmed.message,
+          },
+          { auth: false }
+        ),
+        12000
+      );
+
+      Toast.show({
+        type: 'success',
+        text1: 'Message Sent Successfully!',
+        text2: 'Thank you for contacting us. We will respond within 48 hours.',
+        position: 'bottom',
+        visibilityTime: 3500,
+        autoHide: true,
+        bottomOffset: 100,
+      });
+
+      setName('');
+      setEmail('');
+      setCountry('');
+      setMobile('');
+      setSubject('');
+      setMessage('');
+      setErrors({});
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Submission failed. Please try again later.';
+      Alert.alert('Submission Failed', msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const openUrl = async (url: string) => {
+    try {
+      const can = await Linking.canOpenURL(url);
+      if (!can) {
+        Alert.alert('Not supported', 'This action is not supported on your device.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Failed', 'Unable to open link.');
+    }
+  };
+
+  const handleContactMethod = (method: typeof CONTACT_METHODS[0]) => {
+    if (method.action) {
+      openUrl(method.action);
+    } else {
+      Toast.show({
+        type: 'info',
+        text1: 'Chat not available',
+        text2: 'Please use WhatsApp or Email for support.',
+        position: 'bottom',
+        visibilityTime: 2500,
+        autoHide: true,
+        bottomOffset: 100,
+      });
+    }
+  };
+
+  const toggleFaq = (question: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpandedFaq(expandedFaq === question ? null : question);
+  };
+
+  const InputField = ({
+    label,
+    value,
+    onChangeText,
+    placeholder,
+    keyboardType,
+    multiline,
+    error,
+    required,
+  }: {
+    label: string;
+    value: string;
+    onChangeText: (t: string) => void;
+    placeholder?: string;
+    keyboardType?: any;
+    multiline?: boolean;
+    error?: string;
+    required?: boolean;
+  }) => {
+    return (
+      <View className="mb-4">
+        <Text className="text-zinc-700 font-semibold text-sm mb-2">
+          {label} {required && <Text className="text-red-500">*</Text>}
+        </Text>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor="#a1a1aa"
+          keyboardType={keyboardType}
+          multiline={multiline}
+          textAlignVertical={multiline ? 'top' : 'center'}
+          className={`border-2 rounded-2xl px-4 py-3.5 bg-white text-zinc-900 text-base ${error ? 'border-red-400' : 'border-zinc-200'}`}
+          style={multiline ? { minHeight: 120 } : undefined}
+          autoCapitalize={label.toLowerCase().includes('email') ? 'none' : 'words'}
+        />
+        {error ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{error}</Text> : null}
+      </View>
+    );
+  };
+
+  const renderContactMethod = (method: typeof CONTACT_METHODS[0]) => (
+    <Pressable
+      key={method.id}
+      onPress={() => handleContactMethod(method)}
+      className="flex-1 m-1"
+      style={{ minWidth: '45%' }}
+    >
+      <LinearGradient
+        colors={method.gradient as any}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{
+          borderRadius: 20,
+          padding: 16,
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: 0.15,
+          shadowRadius: 12,
+          elevation: 4,
+        }}
+      >
+        <View className="w-12 h-12 bg-white/20 rounded-xl items-center justify-center mb-3">
+          <Ionicons name={method.icon} size={24} color="#fff" />
+        </View>
+        <Text className="text-white font-bold text-base">{method.title}</Text>
+        <Text className="text-white/90 text-sm mt-0.5">{method.value}</Text>
+        <Text className="text-white/70 text-xs mt-1">{method.description}</Text>
+      </LinearGradient>
+    </Pressable>
+  );
+
+  const renderFaqItem = (item: typeof FAQ_ITEMS[0]) => {
+    const isExpanded = expandedFaq === item.question;
+    
+    return (
+      <Pressable
+        key={item.question}
+        onPress={() => toggleFaq(item.question)}
+        className="bg-white rounded-2xl mb-3 overflow-hidden border border-zinc-100"
+        style={{
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.05,
+          shadowRadius: 8,
+          elevation: 2,
+        }}
+      >
+        <View className="flex-row items-center justify-between p-4">
+          <Text className="text-zinc-800 font-semibold text-sm flex-1 pr-2">{item.question}</Text>
+          <View className={`w-6 h-6 rounded-full items-center justify-center ${isExpanded ? 'bg-emerald-500' : 'bg-zinc-100'}`}>
+            <Ionicons 
+              name={isExpanded ? "remove" : "add"} 
+              size={16} 
+              color={isExpanded ? "#fff" : "#71717a"} 
+            />
+          </View>
+        </View>
+        {isExpanded && (
+          <View className="px-4 pb-4 pt-0">
+            <Text className="text-zinc-600 text-sm leading-5">{item.answer}</Text>
+          </View>
+        )}
+      </Pressable>
+    );
+  };
+
+  return (
+    <SafeAreaView edges={['top']} className="flex-1" style={{ backgroundColor: '#fafaf9' }}>
+      <MobileHeader title="Contact Us" showBack />
+
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1"
+      >
+        <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+          {/* Hero Section with Gradient */}
+          <LinearGradient
+            colors={['#059669', '#047857', '#065f46']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ paddingHorizontal: 20, paddingVertical: 32, paddingBottom: 50 }}
+          >
+            <View className="items-center">
+              <View className="bg-white/20 rounded-full px-4 py-1.5 flex-row items-center mb-3">
+                <Ionicons name="chatbubbles" size={14} color="#fff" />
+                <Text className="text-white text-xs font-semibold ml-1">We're Here to Help</Text>
+              </View>
+              <Text className="text-white font-bold text-3xl text-center">Get in Touch</Text>
+              <Text className="text-white/80 text-sm text-center mt-2">
+                Have questions? We'd love to hear from you.
+              </Text>
+            </View>
+            <View className="flex-row justify-center mt-4">
+              <Pressable 
+                className="flex-row items-center bg-white/10 rounded-full px-3 py-1.5 mr-3"
+                onPress={() => {
+                  const mapUrl = googleMapsApiKey
+                    ? `https://www.google.com/maps/search/?api=1&query=Kama+Ayurveda+New+Delhi+India&key=${googleMapsApiKey}`
+                    : 'https://www.google.com/maps/search/?api=1&query=Kama+Ayurveda+New+Delhi+India';
+                  openUrl(mapUrl);
+                }}
+              >
+                <Ionicons name="location" size={12} color="#fff" />
+                <Text className="text-white/90 text-xs ml-1">New Delhi, India</Text>
+              </Pressable>
+              <View className="flex-row items-center bg-white/10 rounded-full px-3 py-1.5">
+                <Ionicons name="time" size={12} color="#fff" />
+                <Text className="text-white/90 text-xs ml-1">Mon-Sun: 10AM - 7PM</Text>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* Contact Methods Grid */}
+          <View className="px-2 -mt-6 z-10">
+            <View className="flex-row flex-wrap justify-center">
+              {CONTACT_METHODS.slice(0, 2).map(renderContactMethod)}
+            </View>
+            <View className="flex-row flex-wrap justify-center">
+              {CONTACT_METHODS.slice(2, 4).map(renderContactMethod)}
+            </View>
+          </View>
+
+          {/* Contact Form */}
+          <View 
+            className="mx-4 mt-6 bg-white rounded-3xl p-5"
+            style={{
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.08,
+              shadowRadius: 16,
+              elevation: 4,
+            }}
+          >
+            <View className="flex-row items-center mb-4">
+              <View className="w-10 h-10 bg-emerald-100 rounded-xl items-center justify-center">
+                <Ionicons name="mail" size={20} color="#059669" />
+              </View>
+              <View className="ml-3">
+                <Text className="text-zinc-900 font-bold text-lg">Send a Message</Text>
+                <Text className="text-zinc-500 text-xs">We'll respond within 48 hours</Text>
+              </View>
+            </View>
+
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <InputField
+                  label="Full Name"
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Your name"
+                  error={errors.name}
+                  required
+                />
+              </View>
+              <View className="flex-1">
+                <InputField
+                  label="Email"
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="your@email.com"
+                  keyboardType="email-address"
+                  error={errors.email}
+                  required
+                />
+              </View>
+            </View>
+
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <Text className="text-zinc-700 font-semibold text-sm mb-2">
+                  Country <Text className="text-red-500">*</Text>
+                </Text>
+                <View className="border-2 border-zinc-200 rounded-2xl bg-white overflow-hidden">
+                  <TextInput
+                    value={country}
+                    onChangeText={setCountry}
+                    placeholder="e.g., India"
+                    placeholderTextColor="#a1a1aa"
+                    className="px-4 py-3.5 text-zinc-900 text-base"
+                  />
+                </View>
+                {errors.country ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{errors.country}</Text> : null}
+              </View>
+              <View className="flex-1">
+                <InputField
+                  label="Mobile Number"
+                  value={mobile}
+                  onChangeText={setMobile}
+                  placeholder="9876543210"
+                  keyboardType="phone-pad"
+                  error={errors.mobile}
+                  required
+                />
+              </View>
+            </View>
+
+            <InputField
+              label="Subject"
+              value={subject}
+              onChangeText={setSubject}
+              placeholder="What is this about?"
+              error={errors.subject}
+              required
+            />
+
+            <InputField
+              label="Message"
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Tell us more about your query..."
+              multiline
+              error={errors.message}
+              required
+            />
+
+            <Pressable
+              onPress={submit}
+              disabled={isSubmitting}
+              className="rounded-2xl py-4 items-center flex-row justify-center overflow-hidden"
+              hitSlop={10}
+            >
+              <LinearGradient
+                colors={isSubmitting ? ['#a1a1aa', '#71717a'] : ['#059669', '#047857']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                }}
+              />
+              {isSubmitting ? (
+                <>
+                  <ActivityIndicator size="small" color="#fff" />
+                  <Text className="text-white font-bold text-base ml-2">Sending...</Text>
+                </>
+              ) : (
+                <>
+                  <Ionicons name="send" size={18} color="#fff" />
+                  <Text className="text-white font-bold text-base ml-2">Send Message</Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+
+          {/* FAQ Section */}
+          <View className="mx-4 mt-6">
+            <View className="flex-row items-center mb-4">
+              <View className="w-10 h-10 bg-violet-100 rounded-xl items-center justify-center">
+                <Ionicons name="help-circle" size={20} color="#7c3aed" />
+              </View>
+              <View className="ml-3">
+                <Text className="text-zinc-900 font-bold text-lg">Frequently Asked</Text>
+                <Text className="text-zinc-500 text-xs">Quick answers to common questions</Text>
+              </View>
+            </View>
+            {FAQ_ITEMS.map(renderFaqItem)}
+          </View>
+
+          {/* Company Info Card */}
+          <View 
+            className="mx-4 mt-4 bg-white rounded-3xl p-5"
+            style={{
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.05,
+              shadowRadius: 8,
+              elevation: 2,
+            }}
+          >
+            <Text className="text-zinc-900 font-bold text-lg mb-4">Company Information</Text>
+            
+            <View className="flex-row items-start mb-4">
+              <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
+                <Ionicons name="location" size={18} color="#059669" />
+              </View>
+              <View className="ml-3 flex-1">
+                <Text className="text-zinc-800 font-semibold text-sm">Registered Office</Text>
+                <Text className="text-zinc-500 text-sm mt-0.5">3K, Jangpura Extension{'\n'}New Delhi 110014, India</Text>
+              </View>
+            </View>
+
+            <View className="flex-row items-start mb-4">
+              <View className="w-10 h-10 bg-amber-50 rounded-xl items-center justify-center">
+                <Ionicons name="time" size={18} color="#d97706" />
+              </View>
+              <View className="ml-3 flex-1">
+                <Text className="text-zinc-800 font-semibold text-sm">Business Hours</Text>
+                <Text className="text-zinc-500 text-sm mt-0.5">Monday - Sunday{'\n'}10:00 AM - 7:00 PM IST</Text>
+              </View>
+            </View>
+
+            <View className="flex-row items-start">
+              <View className="w-10 h-10 bg-blue-50 rounded-xl items-center justify-center">
+                <Ionicons name="document-text" size={18} color="#2563eb" />
+              </View>
+              <View className="ml-3 flex-1">
+                <Text className="text-zinc-800 font-semibold text-sm">For Grievances</Text>
+                <Text className="text-zinc-500 text-sm mt-0.5">Contact Mr. Rajat Anand{'\n'}CIN: U24233DL2001PTC112006</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Social Links */}
+          <View className="mx-4 mt-4 mb-6">
+            <Text className="text-zinc-800 font-bold text-base mb-3">Follow Us</Text>
+            <View className="flex-row gap-3">
+              <Pressable
+                onPress={() => openUrl('https://instagram.com/kamaayurveda')}
+                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center"
+                style={{
+                  shadowColor: '#E1306C',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 8,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="logo-instagram" size={20} color="#E1306C" />
+                <Text className="text-zinc-700 font-semibold text-sm ml-2">Instagram</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openUrl('https://facebook.com/kamaayurveda')}
+                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center"
+                style={{
+                  shadowColor: '#1877F2',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 8,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="logo-facebook" size={20} color="#1877F2" />
+                <Text className="text-zinc-700 font-semibold text-sm ml-2">Facebook</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openUrl('https://twitter.com/kamaayurveda')}
+                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center"
+                style={{
+                  shadowColor: '#1DA1F2',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 8,
+                  elevation: 3,
+                }}
+              >
+                <Ionicons name="logo-twitter" size={20} color="#1DA1F2" />
+                <Text className="text-zinc-700 font-semibold text-sm ml-2">Twitter</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
