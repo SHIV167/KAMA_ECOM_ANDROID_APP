@@ -6,6 +6,7 @@ import {
   Easing,
   FlatList,
   Image,
+  Linking,
   Modal,
   Pressable,
   Text,
@@ -153,26 +154,59 @@ type PopupSettings = {
   bgImage?: string;
 };
 
-function toAbsoluteUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (typeof url !== 'string') return undefined;
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+function toAbsoluteUrl(url?: unknown): string | undefined {
+  if (url === undefined || url === null) return undefined;
 
-  const envBase = process.env.EXPO_PUBLIC_API_URL;
-  const extraBase =
-    (Constants.expoConfig as any)?.extra?.EXPO_PUBLIC_API_URL ||
-    (Constants.expoConfig as any)?.extra?.apiUrl ||
-    (Constants.manifest as any)?.extra?.EXPO_PUBLIC_API_URL ||
-    (Constants.manifest as any)?.extra?.apiUrl;
-  const rawBase = envBase || extraBase;
-  if (!rawBase) {
-    console.log('[toAbsoluteUrl] No base URL found, returning original:', url);
-    return url;
+  if (typeof url === 'string') {
+    const trimmed = url.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+    if (trimmed.startsWith('//')) return `https:${trimmed}`;
+
+    // Handle scheme-less absolute URLs (common for CDN links stored without protocol)
+    // e.g. "video.gumlet.io/..." or "res.cloudinary.com/..."
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/|$)/.test(trimmed)) {
+      return `https://${trimmed}`;
+    }
+
+    const envBase = process.env.EXPO_PUBLIC_API_URL;
+    const extraBase =
+      (Constants.expoConfig as any)?.extra?.EXPO_PUBLIC_API_URL ||
+      (Constants.expoConfig as any)?.extra?.apiUrl ||
+      (Constants.manifest as any)?.extra?.EXPO_PUBLIC_API_URL ||
+      (Constants.manifest as any)?.extra?.apiUrl;
+    const rawBase = envBase || extraBase;
+    if (!rawBase) return trimmed;
+    const base = String(rawBase).replace(/\/+$/, '');
+    return `${base}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
   }
-  const base = String(rawBase).replace(/\/+$/, '');
-  const result = `${base}${url.startsWith('/') ? '' : '/'}${url}`;
-  console.log('[toAbsoluteUrl] Converted:', url, '->', result);
-  return result;
+
+  if (typeof url === 'object') {
+    const input = url as any;
+    const candidates = [
+      input.cloud,
+      input.url,
+      input.secure_url,
+      input.secureUrl,
+      input.path,
+      input.src,
+      input.uri,
+      input.thumbnailUrl,
+      input.posterUrl,
+      input.imageUrl,
+    ];
+
+    for (const c of candidates) {
+      if (typeof c === 'string' && c.trim()) return toAbsoluteUrl(c);
+      if (typeof c === 'object' && c !== null) {
+        const nested = (c as any).url || (c as any).secure_url || (c as any).path || (c as any).src || (c as any).uri;
+        if (typeof nested === 'string' && nested.trim()) return toAbsoluteUrl(nested);
+      }
+    }
+  }
+
+  // Don't fallback to String(url) - it can produce "[object Object]" and break Image/URI
+  return undefined;
 }
 
 function toProductPages(items: Product[]) {
@@ -600,37 +634,106 @@ function PromoTimerBadge({ endTime }: { endTime: string }) {
   );
 }
 
-function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizontalPadding: number }) {
-  const [playing, setPlaying] = useState(false);
-  const poster = toAbsoluteUrl(props.item.thumbnailUrl);
-  const player = useVideoPlayer(props.item.videoUrl, (p) => {
+function InlineVideo(props: { url: string; height: number }) {
+  const player = useVideoPlayer(props.url, (p) => {
     p.loop = true;
     p.muted = true;
   });
 
-  // Cleanup player on unmount
   useEffect(() => {
+    try {
+      player.play();
+    } catch {
+      // ignore
+    }
     return () => {
       try {
         player.pause();
-      } catch (e) {
-        // Player may already be released
+      } catch {
+        // ignore
       }
     };
   }, [player]);
 
-  // Pause when not visible
-  const handlePress = () => {
-    setPlaying((prev) => {
-      const next = !prev;
-      try {
-        if (next) player.play();
-        else player.pause();
-      } catch (e) {
-        // Player may have been released
-      }
-      return next;
+  return (
+    <VideoView
+      player={player}
+      style={{ width: '100%', height: props.height }}
+      contentFit="cover"
+      nativeControls={false}
+    />
+  );
+}
+
+async function probeVideoUrl(url: string): Promise<'ok' | 'blocked'> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Range: 'bytes=0-1',
+      },
+      signal: controller.signal,
     });
+    return res.ok ? 'ok' : 'blocked';
+  } catch {
+    return 'blocked';
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizontalPadding: number }) {
+  const [playing, setPlaying] = useState(false);
+  const [access, setAccess] = useState<'unknown' | 'ok' | 'blocked'>('unknown');
+  const poster = toAbsoluteUrl(props.item.thumbnailUrl);
+
+  useEffect(() => {
+    let active = true;
+    setAccess('unknown');
+    (async () => {
+      const url = String(props.item.videoUrl || '').trim();
+      if (!url) return;
+      try {
+        if (!active) return;
+        const result = await probeVideoUrl(url);
+        if (!active) return;
+        setAccess(result);
+      } catch {
+        if (!active) return;
+        setAccess('blocked');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [props.item.videoUrl]);
+
+  // Pause when not visible
+  const handlePress = async () => {
+    const url = String(props.item.videoUrl || '').trim();
+    if (!url) return;
+
+    const ensureAccess = async (): Promise<'ok' | 'blocked'> => {
+      if (access === 'ok' || access === 'blocked') return access;
+      try {
+        const next = await probeVideoUrl(url);
+        setAccess(next);
+        return next;
+      } catch {
+        setAccess('blocked');
+        return 'blocked';
+      }
+    };
+
+    const result = await ensureAccess();
+    if (result === 'blocked') {
+      Linking.openURL(url);
+      return;
+    }
+
+    setPlaying((prev) => !prev);
   };
 
   return (
@@ -642,21 +745,31 @@ function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizont
           position: 'relative',
         }}
       >
-        <VideoView 
-          player={player} 
-          style={{ width: '100%', height: 480 }} 
-          contentFit="cover"
-          nativeControls={false}
-        />
+        {!playing || access !== 'ok' ? (
+          <View style={{ width: '100%', height: 480, backgroundColor: '#000' }} />
+        ) : (
+          <InlineVideo url={String(props.item.videoUrl || '')} height={480} />
+        )}
         
         {/* Poster image when not playing */}
         {!playing && poster ? (
-          <Image source={{ uri: poster }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 480 }} resizeMode="cover" />
+          <Image
+            source={{ uri: poster }}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 480 }}
+            resizeMode="cover"
+            pointerEvents="none"
+            onError={(e) => {
+              console.log('[HomeScreen][VideoCarouselCard] poster load error:', poster, (e as any)?.nativeEvent);
+            }}
+          />
         ) : null}
         
         {/* Play button overlay when not playing */}
         {!playing ? (
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+          <View
+            pointerEvents="none"
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
+          >
             <View style={{
               width: 80,
               height: 80,
@@ -708,34 +821,52 @@ function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizont
 
 function ExploreVideoCard(props: { item: ExploreItem; cardWidth: number; horizontalPadding: number }) {
   const [playing, setPlaying] = useState(false);
+  const [access, setAccess] = useState<'unknown' | 'ok' | 'blocked'>('unknown');
   const poster = toAbsoluteUrl(props.item.thumbnailUrl);
-  const player = useVideoPlayer(props.item.videoUrl, (p) => {
-    p.loop = true;
-    p.muted = true;
-  });
 
-  // Cleanup player on unmount
   useEffect(() => {
-    return () => {
+    let active = true;
+    setAccess('unknown');
+    (async () => {
+      const url = String(props.item.videoUrl || '').trim();
+      if (!url) return;
       try {
-        player.pause();
-      } catch (e) {
-        // Player may already be released
+        const result = await probeVideoUrl(url);
+        if (!active) return;
+        setAccess(result);
+      } catch {
+        if (!active) return;
+        setAccess('blocked');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [props.item.videoUrl]);
+
+  const handlePress = async () => {
+    const url = String(props.item.videoUrl || '').trim();
+    if (!url) return;
+
+    const ensureAccess = async (): Promise<'ok' | 'blocked'> => {
+      if (access === 'ok' || access === 'blocked') return access;
+      try {
+        const next = await probeVideoUrl(url);
+        setAccess(next);
+        return next;
+      } catch {
+        setAccess('blocked');
+        return 'blocked';
       }
     };
-  }, [player]);
 
-  const handlePress = () => {
-    setPlaying((prev) => {
-      const next = !prev;
-      try {
-        if (next) player.play();
-        else player.pause();
-      } catch (e) {
-        // Player may have been released
-      }
-      return next;
-    });
+    const result = await ensureAccess();
+    if (result === 'blocked') {
+      Linking.openURL(url);
+      return;
+    }
+
+    setPlaying((prev) => !prev);
   };
 
   return (
@@ -747,19 +878,29 @@ function ExploreVideoCard(props: { item: ExploreItem; cardWidth: number; horizon
         }}
       >
         <View style={{ position: 'relative' }}>
-          <VideoView 
-            player={player} 
-            style={{ width: '100%', height: 380 }} 
-            contentFit="cover"
-            nativeControls={false}
-          />
+          {!playing || access !== 'ok' ? (
+            <View style={{ width: '100%', height: 380, backgroundColor: '#000' }} />
+          ) : (
+            <InlineVideo url={String(props.item.videoUrl || '')} height={380} />
+          )}
           {!playing && poster ? (
-            <Image source={{ uri: poster }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 380 }} resizeMode="cover" />
+            <Image
+              source={{ uri: poster }}
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 380 }}
+              resizeMode="cover"
+              pointerEvents="none"
+              onError={(e) => {
+                console.log('[HomeScreen][ExploreVideoCard] poster load error:', poster, (e as any)?.nativeEvent);
+              }}
+            />
           ) : null}
           
           {/* Play button overlay */}
           {!playing ? (
-            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+            <View
+              pointerEvents="none"
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
+            >
               <View style={{
                 width: 64,
                 height: 64,
@@ -957,12 +1098,6 @@ export default function HomeScreen() {
       addTimersRef.current = {};
     };
   }, []);
-
-  useEffect(() => {
-    navigation.setOptions({
-      header: () => <MobileHeader title="Home" hideAnnouncement={false} />,
-    });
-  }, [navigation]);
 
   const HERO_HEIGHT = 520;
   const CATEGORY_ITEM_SIZE = 112;
@@ -2149,7 +2284,12 @@ export default function HomeScreen() {
               const src = toAbsoluteUrl(item.imageUrl || '/uploads/blog-default-banner.jpg');
               return (
                 <View style={{ width: largeCardOuterWidth, paddingHorizontal: largeCardInnerPadding }}>
-                  <View className="rounded-2xl overflow-hidden border border-zinc-200 bg-white" style={{ width: largeCardWidth }}>
+                  <Pressable
+                    onPress={() => navigation.navigate('BlogDetails', { slug: item.slug })}
+                    className="rounded-2xl overflow-hidden border border-zinc-200 bg-white"
+                    style={{ width: largeCardWidth }}
+                    hitSlop={10}
+                  >
                     {src ? (
                       <Image source={{ uri: src }} style={{ width: '100%', height: 190 }} resizeMode="cover" />
                     ) : (
@@ -2166,7 +2306,7 @@ export default function HomeScreen() {
                         {new Date(item.publishedAt).toLocaleDateString()}
                       </Text>
                     </View>
-                  </View>
+                  </Pressable>
                 </View>
               );
             }}

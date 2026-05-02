@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useCallback, useEffect } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,8 +22,11 @@ import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
 
 // Enable LayoutAnimation for Android
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
+if (
+  Platform.OS === 'android' &&
+  typeof (UIManager as any).setLayoutAnimationEnabledExperimental === 'function'
+) {
+  (UIManager as any).setLayoutAnimationEnabledExperimental(true);
 }
 
 type Errors = Record<string, string>;
@@ -114,11 +117,32 @@ export default function ContactScreen() {
   const [expandedFaq, setExpandedFaq] = useState<string | null>(null);
 
   // Fetch config for Google Maps API key
-  const { data: config } = useQuery<ConfigResponse>({
+  const {
+    data: config,
+    isLoading: configLoading,
+    error: configError,
+  } = useQuery<ConfigResponse>({
     queryKey: ['config'],
     queryFn: async () => apiRequest<ConfigResponse>('GET', '/api/config', undefined, { auth: false }),
     staleTime: 10 * 60 * 1000,
   });
+
+  useEffect(() => {
+    console.log('[ContactScreen] mounted');
+    return () => console.log('[ContactScreen] unmounted');
+  }, []);
+
+  useEffect(() => {
+    if (configLoading) {
+      console.log('[ContactScreen] config loading');
+      return;
+    }
+    if (configError) {
+      console.log('[ContactScreen] config error:', configError);
+      return;
+    }
+    console.log('[ContactScreen] config loaded:', config);
+  }, [config, configLoading, configError]);
 
   const googleMapsApiKey = config?.googleMapsApiKey;
 
@@ -168,15 +192,17 @@ export default function ContactScreen() {
     if (isSubmitting) return;
 
     if (!validate()) {
-      Toast.show({
-        type: 'error',
-        text1: 'Please fix the errors',
-        text2: 'Some fields are missing or invalid.',
-        position: 'bottom',
-        visibilityTime: 2500,
-        autoHide: true,
-        bottomOffset: 100,
-      });
+      if (Toast && typeof (Toast as any).show === 'function') {
+        (Toast as any).show({
+          type: 'error',
+          text1: 'Please fix the errors',
+          text2: 'Some fields are missing or invalid.',
+          position: 'bottom',
+          visibilityTime: 2500,
+          autoHide: true,
+          bottomOffset: 100,
+        });
+      }
       return;
     }
 
@@ -209,15 +235,17 @@ export default function ContactScreen() {
         12000
       );
 
-      Toast.show({
-        type: 'success',
-        text1: 'Message Sent Successfully!',
-        text2: 'Thank you for contacting us. We will respond within 48 hours.',
-        position: 'bottom',
-        visibilityTime: 3500,
-        autoHide: true,
-        bottomOffset: 100,
-      });
+      if (Toast && typeof (Toast as any).show === 'function') {
+        (Toast as any).show({
+          type: 'success',
+          text1: 'Message Sent Successfully!',
+          text2: 'Thank you for contacting us. We will respond within 48 hours.',
+          position: 'bottom',
+          visibilityTime: 3500,
+          autoHide: true,
+          bottomOffset: 100,
+        });
+      }
 
       setName('');
       setEmail('');
@@ -251,15 +279,17 @@ export default function ContactScreen() {
     if (method.action) {
       openUrl(method.action);
     } else {
-      Toast.show({
-        type: 'info',
-        text1: 'Chat not available',
-        text2: 'Please use WhatsApp or Email for support.',
-        position: 'bottom',
-        visibilityTime: 2500,
-        autoHide: true,
-        bottomOffset: 100,
-      });
+      if (Toast && typeof (Toast as any).show === 'function') {
+        (Toast as any).show({
+          type: 'info',
+          text1: 'Chat not available',
+          text2: 'Please use WhatsApp or Email for support.',
+          position: 'bottom',
+          visibilityTime: 2500,
+          autoHide: true,
+          bottomOffset: 100,
+        });
+      }
     }
   };
 
@@ -267,6 +297,33 @@ export default function ContactScreen() {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedFaq(expandedFaq === question ? null : question);
   };
+
+  const SectionHeader = useCallback(
+    ({
+      icon,
+      iconBg,
+      iconColor,
+      title,
+      subtitle,
+    }: {
+      icon: any;
+      iconBg: string;
+      iconColor: string;
+      title: string;
+      subtitle?: string;
+    }) => (
+      <View className="flex-row items-center mb-4">
+        <View className={`w-11 h-11 ${iconBg} rounded-2xl items-center justify-center`}>
+          <Ionicons name={icon} size={22} color={iconColor} />
+        </View>
+        <View className="ml-3 flex-1">
+          <Text className="text-zinc-900 font-extrabold text-xl">{title}</Text>
+          {subtitle ? <Text className="text-zinc-500 text-xs mt-0.5">{subtitle}</Text> : null}
+        </View>
+      </View>
+    ),
+    []
+  );
 
   const InputField = ({
     label,
@@ -313,8 +370,7 @@ export default function ContactScreen() {
     <Pressable
       key={method.id}
       onPress={() => handleContactMethod(method)}
-      className="flex-1 m-1"
-      style={{ minWidth: '45%' }}
+      style={{ width: '48%', marginBottom: 12 }}
     >
       <LinearGradient
         colors={method.gradient as any}
@@ -376,20 +432,25 @@ export default function ContactScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1" style={{ backgroundColor: '#fafaf9' }}>
+    <SafeAreaView edges={['top', 'bottom']} className="flex-1" style={{ flex: 1, backgroundColor: '#fafaf9' }}>
       <MobileHeader title="Contact Us" showBack />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1"
+        style={{ flex: 1 }}
       >
-        <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: 28 }}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Hero Section with Gradient */}
           <LinearGradient
             colors={['#059669', '#047857', '#065f46']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={{ paddingHorizontal: 20, paddingVertical: 32, paddingBottom: 50 }}
+            style={{ paddingHorizontal: 16, paddingVertical: 32, paddingBottom: 50 }}
           >
             <View className="items-center">
               <View className="bg-white/20 rounded-full px-4 py-1.5 flex-row items-center mb-3">
@@ -422,12 +483,9 @@ export default function ContactScreen() {
           </LinearGradient>
 
           {/* Contact Methods Grid */}
-          <View className="px-2 -mt-6 z-10">
-            <View className="flex-row flex-wrap justify-center">
-              {CONTACT_METHODS.slice(0, 2).map(renderContactMethod)}
-            </View>
-            <View className="flex-row flex-wrap justify-center">
-              {CONTACT_METHODS.slice(2, 4).map(renderContactMethod)}
+          <View className="px-4 -mt-8 z-10">
+            <View className="flex-row flex-wrap justify-between">
+              {CONTACT_METHODS.map(renderContactMethod)}
             </View>
           </View>
 
@@ -442,18 +500,16 @@ export default function ContactScreen() {
               elevation: 4,
             }}
           >
-            <View className="flex-row items-center mb-4">
-              <View className="w-10 h-10 bg-emerald-100 rounded-xl items-center justify-center">
-                <Ionicons name="mail" size={20} color="#059669" />
-              </View>
-              <View className="ml-3">
-                <Text className="text-zinc-900 font-bold text-lg">Send a Message</Text>
-                <Text className="text-zinc-500 text-xs">We'll respond within 48 hours</Text>
-              </View>
-            </View>
+            <SectionHeader
+              icon="mail"
+              iconBg="bg-emerald-100"
+              iconColor="#059669"
+              title="Send a Message"
+              subtitle="We'll respond within 48 hours"
+            />
 
-            <View className="flex-row gap-3">
-              <View className="flex-1">
+            <View className="flex-row">
+              <View className="flex-1" style={{ marginRight: 12 }}>
                 <InputField
                   label="Full Name"
                   value={name}
@@ -476,21 +532,22 @@ export default function ContactScreen() {
               </View>
             </View>
 
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Text className="text-zinc-700 font-semibold text-sm mb-2">
-                  Country <Text className="text-red-500">*</Text>
-                </Text>
-                <View className="border-2 border-zinc-200 rounded-2xl bg-white overflow-hidden">
+            <View className="flex-row">
+              <View className="flex-1" style={{ marginRight: 12 }}>
+                <View className="mb-4">
+                  <Text className="text-zinc-700 font-semibold text-sm mb-2">
+                    Country <Text className="text-red-500">*</Text>
+                  </Text>
                   <TextInput
                     value={country}
                     onChangeText={setCountry}
                     placeholder="e.g., India"
                     placeholderTextColor="#a1a1aa"
-                    className="px-4 py-3.5 text-zinc-900 text-base"
+                    className={`border-2 rounded-2xl px-4 py-3.5 bg-white text-zinc-900 text-base ${errors.country ? 'border-red-400' : 'border-zinc-200'}`}
+                    autoCapitalize="words"
                   />
+                  {errors.country ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{errors.country}</Text> : null}
                 </View>
-                {errors.country ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{errors.country}</Text> : null}
               </View>
               <View className="flex-1">
                 <InputField
@@ -527,7 +584,7 @@ export default function ContactScreen() {
             <Pressable
               onPress={submit}
               disabled={isSubmitting}
-              className="rounded-2xl py-4 items-center flex-row justify-center overflow-hidden"
+              className="rounded-2xl py-4 items-center flex-row justify-center overflow-hidden mt-1"
               hitSlop={10}
             >
               <LinearGradient
@@ -558,21 +615,19 @@ export default function ContactScreen() {
 
           {/* FAQ Section */}
           <View className="mx-4 mt-6">
-            <View className="flex-row items-center mb-4">
-              <View className="w-10 h-10 bg-violet-100 rounded-xl items-center justify-center">
-                <Ionicons name="help-circle" size={20} color="#7c3aed" />
-              </View>
-              <View className="ml-3">
-                <Text className="text-zinc-900 font-bold text-lg">Frequently Asked</Text>
-                <Text className="text-zinc-500 text-xs">Quick answers to common questions</Text>
-              </View>
-            </View>
+            <SectionHeader
+              icon="help-circle"
+              iconBg="bg-violet-100"
+              iconColor="#7c3aed"
+              title="Frequently Asked"
+              subtitle="Quick answers to common questions"
+            />
             {FAQ_ITEMS.map(renderFaqItem)}
           </View>
 
           {/* Company Info Card */}
           <View 
-            className="mx-4 mt-4 bg-white rounded-3xl p-5"
+            className="mx-4 mt-6 bg-white rounded-3xl p-5"
             style={{
               shadowColor: '#000',
               shadowOffset: { width: 0, height: 2 },
@@ -581,7 +636,7 @@ export default function ContactScreen() {
               elevation: 2,
             }}
           >
-            <Text className="text-zinc-900 font-bold text-lg mb-4">Company Information</Text>
+            <Text className="text-zinc-900 font-extrabold text-xl mb-4">Company Information</Text>
             
             <View className="flex-row items-start mb-4">
               <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
@@ -614,9 +669,42 @@ export default function ContactScreen() {
             </View>
           </View>
 
+          {/* Map Preview Card */}
+          <Pressable
+            className="mx-4 mt-6 bg-white rounded-3xl overflow-hidden"
+            onPress={() => {
+              const mapUrl = googleMapsApiKey
+                ? `https://www.google.com/maps/search/?api=1&query=3K+Jangpura+Extension+New+Delhi+110014+India&key=${googleMapsApiKey}`
+                : 'https://www.google.com/maps/search/?api=1&query=3K+Jangpura+Extension+New+Delhi+110014+India';
+              openUrl(mapUrl);
+            }}
+            style={{
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.05,
+              shadowRadius: 8,
+              elevation: 2,
+            }}
+          >
+            <View className="h-40 bg-zinc-100 items-center justify-center">
+              <Ionicons name="map" size={44} color="#71717a" />
+              <Text className="text-zinc-600 font-semibold mt-2">View Location on Map</Text>
+              <Text className="text-zinc-500 text-xs mt-0.5">3K, Jangpura Extension, New Delhi</Text>
+            </View>
+            <View className="px-5 py-4 flex-row items-center justify-between bg-white">
+              <View>
+                <Text className="text-zinc-900 font-bold">Registered Office</Text>
+                <Text className="text-zinc-500 text-sm mt-0.5">New Delhi 110014, India</Text>
+              </View>
+              <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
+                <Ionicons name="navigate" size={18} color="#059669" />
+              </View>
+            </View>
+          </Pressable>
+
           {/* Social Links */}
-          <View className="mx-4 mt-4 mb-6">
-            <Text className="text-zinc-800 font-bold text-base mb-3">Follow Us</Text>
+          <View className="mx-4 mt-6">
+            <Text className="text-zinc-900 font-extrabold text-xl mb-4">Follow Us</Text>
             <View className="flex-row gap-3">
               <Pressable
                 onPress={() => openUrl('https://instagram.com/kamaayurveda')}
