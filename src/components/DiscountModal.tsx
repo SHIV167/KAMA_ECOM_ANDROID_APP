@@ -25,7 +25,8 @@ const WELCOME_COUPON_CODE = 'WELCOME10';
 // Optional haptics - will silently fail if not available
 const triggerHaptic = async (type: 'success' | 'light') => {
   try {
-    const Haptics = await import('expo-haptics');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Haptics = require('expo-haptics') as any;
     if (type === 'success') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } else {
@@ -138,7 +139,7 @@ export default function DiscountModal({ visible, onClose, couponCode = WELCOME_C
           {/* Close Button */}
           <Pressable
             onPress={handleClose}
-            hitSlop={10}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={{
               position: 'absolute',
               top: 12,

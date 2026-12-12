@@ -1,13 +1,15 @@
-import React, { useMemo, useState, useCallback, useEffect } from 'react';
+import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   LayoutAnimation,
   Linking,
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   UIManager,
@@ -18,8 +20,10 @@ import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigation } from '@react-navigation/native';
 import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
+import { useResponsive } from '../hooks/useResponsive';
 
 // Enable LayoutAnimation for Android
 if (
@@ -50,7 +54,7 @@ const CONTACT_METHODS = [
     value: '1800-123-2031',
     description: 'Toll-free, 24/7 support',
     action: 'tel:18001232031',
-    gradient: ['#059669', '#10b981'],
+    gradient: ['#ad3132', '#c44040'],
     available: true,
   },
   {
@@ -79,9 +83,9 @@ const CONTACT_METHODS = [
     title: 'Live Chat',
     value: '10AM - 7PM IST',
     description: 'Instant support',
-    action: null,
+    action: 'livechat',
     gradient: ['#8b5cf6', '#7c3aed'],
-    available: false,
+    available: true,
   },
 ];
 
@@ -106,11 +110,12 @@ const FAQ_ITEMS = [
 ];
 
 export default function ContactScreen() {
+  const navigation = useNavigation<any>();
+  const { isTablet, formWidth } = useResponsive();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [country, setCountry] = useState('');
   const [mobile, setMobile] = useState('');
-  const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -152,10 +157,9 @@ export default function ContactScreen() {
       email: email.trim(),
       country: country.trim(),
       mobile: mobile.trim(),
-      subject: subject.trim(),
       message: message.trim(),
     }),
-    [name, email, country, mobile, subject, message]
+    [name, email, country, mobile, message]
   );
 
   const validate = () => {
@@ -177,9 +181,6 @@ export default function ContactScreen() {
       const digits = trimmed.mobile.replace(/\D/g, '');
       if (digits.length < 8 || digits.length > 15) next.mobile = 'Please enter a valid mobile number';
     }
-
-    if (!trimmed.subject) next.subject = 'Subject must be at least 3 characters';
-    else if (trimmed.subject.length < 3) next.subject = 'Subject must be at least 3 characters';
 
     if (!trimmed.message) next.message = 'Message must be at least 10 characters';
     else if (trimmed.message.length < 10) next.message = 'Message must be at least 10 characters';
@@ -226,9 +227,8 @@ export default function ContactScreen() {
             name: trimmed.name,
             email: trimmed.email,
             country: trimmed.country,
-            mobile: trimmed.mobile,
-            subject: trimmed.subject,
-            message: trimmed.message,
+            phone: trimmed.mobile,
+            comments: trimmed.message,
           },
           { auth: false }
         ),
@@ -251,7 +251,6 @@ export default function ContactScreen() {
       setEmail('');
       setCountry('');
       setMobile('');
-      setSubject('');
       setMessage('');
       setErrors({});
     } catch (e) {
@@ -276,7 +275,9 @@ export default function ContactScreen() {
   };
 
   const handleContactMethod = (method: typeof CONTACT_METHODS[0]) => {
-    if (method.action) {
+    if (method.action === 'livechat') {
+      navigation.navigate('LiveChat');
+    } else if (method.action) {
       openUrl(method.action);
     } else {
       if (Toast && typeof (Toast as any).show === 'function') {
@@ -295,7 +296,7 @@ export default function ContactScreen() {
 
   const toggleFaq = (question: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpandedFaq(expandedFaq === question ? null : question);
+    setExpandedFaq((prev) => (prev === question ? null : question));
   };
 
   const SectionHeader = useCallback(
@@ -318,7 +319,9 @@ export default function ContactScreen() {
         </View>
         <View className="ml-3 flex-1">
           <Text className="text-zinc-900 font-extrabold text-xl">{title}</Text>
-          {subtitle ? <Text className="text-zinc-500 text-xs mt-0.5">{subtitle}</Text> : null}
+          {subtitle ? (
+            <Text className="text-zinc-500 text-xs mt-1" numberOfLines={2}>{subtitle}</Text>
+          ) : null}
         </View>
       </View>
     ),
@@ -334,6 +337,7 @@ export default function ContactScreen() {
     multiline,
     error,
     required,
+    containerClassName,
   }: {
     label: string;
     value: string;
@@ -343,25 +347,86 @@ export default function ContactScreen() {
     multiline?: boolean;
     error?: string;
     required?: boolean;
+    containerClassName?: string;
   }) => {
+    const [isFocused, setIsFocused] = useState(false);
+    const floatAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+    useEffect(() => {
+      Animated.timing(floatAnim, {
+        toValue: isFocused || value ? 1 : 0,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+    }, [floatAnim, isFocused, value]);
+
+    const labelTranslateY = floatAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [multiline ? 20 : 16, -8],
+    });
+
+    const labelScale = floatAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 0.78],
+    });
+
+    const isActive = isFocused || value;
+    const labelColor = error ? '#ef4444' : isFocused ? '#ad3132' : '#94a3b8';
+    const borderColor = error ? '#f87171' : isFocused ? '#ad3132' : '#e2e8f0';
+    const bgColor = error ? '#fef2f2' : isFocused ? '#fef2f2' : '#f8fafc';
+
     return (
-      <View className="mb-4">
-        <Text className="text-zinc-700 font-semibold text-sm mb-2">
-          {label} {required && <Text className="text-red-500">*</Text>}
-        </Text>
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor="#a1a1aa"
-          keyboardType={keyboardType}
-          multiline={multiline}
-          textAlignVertical={multiline ? 'top' : 'center'}
-          className={`border-2 rounded-2xl px-4 py-3.5 bg-white text-zinc-900 text-base ${error ? 'border-red-400' : 'border-zinc-200'}`}
-          style={multiline ? { minHeight: 120 } : undefined}
-          autoCapitalize={label.toLowerCase().includes('email') ? 'none' : 'words'}
-        />
-        {error ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{error}</Text> : null}
+      <View className={containerClassName ? `mb-5 ${containerClassName}` : 'mb-5'}>
+        <View style={{ position: 'relative' }}>
+          <Animated.Text
+            style={{
+              position: 'absolute',
+              left: 16,
+              top: isActive ? -8 : (multiline ? 20 : 16),
+              color: labelColor,
+              fontWeight: '700',
+              fontSize: isActive ? 11 : 14,
+              backgroundColor: '#ffffff',
+              paddingHorizontal: 4,
+              zIndex: 10,
+              transform: [{ translateY: 0 }, { scale: 1 }],
+              letterSpacing: 0.3,
+            }}
+            pointerEvents="none"
+          >
+            {label}{required ? ' *' : ''}
+          </Animated.Text>
+
+          <TextInput
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={isActive ? placeholder : undefined}
+            placeholderTextColor="#a1a1aa"
+            keyboardType={keyboardType}
+            multiline={multiline}
+            textAlignVertical={multiline ? 'top' : 'center'}
+            onFocus={() => setIsFocused(true)}
+            onBlur={() => setIsFocused(false)}
+            style={[
+              contactFormUi.inputBase,
+              multiline ? contactFormUi.textarea : contactFormUi.inputSingle,
+              {
+                borderColor,
+                backgroundColor: bgColor,
+                paddingTop: multiline ? 28 : 24,
+                paddingBottom: multiline ? 14 : 8,
+              },
+              error ? contactFormUi.inputError : null,
+            ]}
+            autoCapitalize={label.toLowerCase().includes('email') ? 'none' : 'words'}
+          />
+        </View>
+        {error ? (
+          <View className="flex-row items-center mt-1.5 ml-1">
+            <Ionicons name="alert-circle" size={12} color="#ef4444" />
+            <Text className="text-red-500 text-xs ml-1 font-medium">{error}</Text>
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -379,6 +444,7 @@ export default function ContactScreen() {
         style={{
           borderRadius: 20,
           padding: 16,
+          minHeight: 170,
           shadowColor: '#000',
           shadowOffset: { width: 0, height: 4 },
           shadowOpacity: 0.15,
@@ -389,9 +455,15 @@ export default function ContactScreen() {
         <View className="w-12 h-12 bg-white/20 rounded-xl items-center justify-center mb-3">
           <Ionicons name={method.icon} size={24} color="#fff" />
         </View>
-        <Text className="text-white font-bold text-base">{method.title}</Text>
-        <Text className="text-white/90 text-sm mt-0.5">{method.value}</Text>
-        <Text className="text-white/70 text-xs mt-1">{method.description}</Text>
+        <Text className="text-white font-bold text-base" numberOfLines={1}>
+          {method.title}
+        </Text>
+        <Text className="text-white/90 text-sm mt-0.5" numberOfLines={1}>
+          {method.value}
+        </Text>
+        <Text className="text-white/70 text-xs mt-1" numberOfLines={2}>
+          {method.description}
+        </Text>
       </LinearGradient>
     </Pressable>
   );
@@ -412,9 +484,9 @@ export default function ContactScreen() {
           elevation: 2,
         }}
       >
-        <View className="flex-row items-center justify-between p-4">
-          <Text className="text-zinc-800 font-semibold text-sm flex-1 pr-2">{item.question}</Text>
-          <View className={`w-6 h-6 rounded-full items-center justify-center ${isExpanded ? 'bg-emerald-500' : 'bg-zinc-100'}`}>
+        <View className="flex-row items-start justify-between p-4">
+          <Text className="text-zinc-800 font-semibold text-sm flex-1 pr-2 leading-5" numberOfLines={3}>{item.question}</Text>
+          <View className={`w-6 h-6 rounded-full items-center justify-center ${isExpanded ? 'bg-red-700' : 'bg-zinc-100'} mt-1`}>
             <Ionicons 
               name={isExpanded ? "remove" : "add"} 
               size={16} 
@@ -424,7 +496,7 @@ export default function ContactScreen() {
         </View>
         {isExpanded && (
           <View className="px-4 pb-4 pt-0">
-            <Text className="text-zinc-600 text-sm leading-5">{item.answer}</Text>
+            <Text className="text-zinc-600 text-sm leading-5" numberOfLines={10}>{item.answer}</Text>
           </View>
         )}
       </Pressable>
@@ -432,7 +504,7 @@ export default function ContactScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1" style={{ flex: 1, backgroundColor: '#fafaf9' }}>
+    <SafeAreaView edges={['bottom']} className="flex-1" style={{ flex: 1, backgroundColor: '#fafaf9' }}>
       <MobileHeader title="Contact Us" showBack />
 
       <KeyboardAvoidingView
@@ -442,12 +514,15 @@ export default function ContactScreen() {
       >
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 28 }}
+          contentContainerStyle={{
+            paddingBottom: 28,
+            ...(isTablet ? { maxWidth: formWidth, alignSelf: 'center', width: '100%' } : {}),
+          }}
           showsVerticalScrollIndicator={false}
         >
           {/* Hero Section with Gradient */}
           <LinearGradient
-            colors={['#059669', '#047857', '#065f46']}
+            colors={['#ad3132', '#8b2222', '#6b1a1a']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={{ paddingHorizontal: 16, paddingVertical: 32, paddingBottom: 50 }}
@@ -490,127 +565,106 @@ export default function ContactScreen() {
           </View>
 
           {/* Contact Form */}
-          <View 
-            className="mx-4 mt-6 bg-white rounded-3xl p-5"
-            style={{
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.08,
-              shadowRadius: 16,
-              elevation: 4,
-            }}
-          >
-            <SectionHeader
-              icon="mail"
-              iconBg="bg-emerald-100"
-              iconColor="#059669"
-              title="Send a Message"
-              subtitle="We'll respond within 48 hours"
-            />
-
-            <View className="flex-row">
-              <View className="flex-1" style={{ marginRight: 12 }}>
-                <InputField
-                  label="Full Name"
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Your name"
-                  error={errors.name}
-                  required
-                />
-              </View>
-              <View className="flex-1">
-                <InputField
-                  label="Email"
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="your@email.com"
-                  keyboardType="email-address"
-                  error={errors.email}
-                  required
-                />
-              </View>
-            </View>
-
-            <View className="flex-row">
-              <View className="flex-1" style={{ marginRight: 12 }}>
-                <View className="mb-4">
-                  <Text className="text-zinc-700 font-semibold text-sm mb-2">
-                    Country <Text className="text-red-500">*</Text>
-                  </Text>
-                  <TextInput
-                    value={country}
-                    onChangeText={setCountry}
-                    placeholder="e.g., India"
-                    placeholderTextColor="#a1a1aa"
-                    className={`border-2 rounded-2xl px-4 py-3.5 bg-white text-zinc-900 text-base ${errors.country ? 'border-red-400' : 'border-zinc-200'}`}
-                    autoCapitalize="words"
-                  />
-                  {errors.country ? <Text className="text-red-500 text-xs mt-1.5 font-medium">{errors.country}</Text> : null}
-                </View>
-              </View>
-              <View className="flex-1">
-                <InputField
-                  label="Mobile Number"
-                  value={mobile}
-                  onChangeText={setMobile}
-                  placeholder="9876543210"
-                  keyboardType="phone-pad"
-                  error={errors.mobile}
-                  required
-                />
-              </View>
-            </View>
-
-            <InputField
-              label="Subject"
-              value={subject}
-              onChangeText={setSubject}
-              placeholder="What is this about?"
-              error={errors.subject}
-              required
-            />
-
-            <InputField
-              label="Message"
-              value={message}
-              onChangeText={setMessage}
-              placeholder="Tell us more about your query..."
-              multiline
-              error={errors.message}
-              required
-            />
-
-            <Pressable
-              onPress={submit}
-              disabled={isSubmitting}
-              className="rounded-2xl py-4 items-center flex-row justify-center overflow-hidden mt-1"
-              hitSlop={10}
+          <View className="px-4 mt-6 items-center">
+            <View
+              className="bg-white rounded-3xl w-full"
+              style={{
+                maxWidth: 560,
+                padding: 24,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.08,
+                shadowRadius: 16,
+                elevation: 4,
+              }}
             >
-              <LinearGradient
-                colors={isSubmitting ? ['#a1a1aa', '#71717a'] : ['#059669', '#047857']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                }}
+              <SectionHeader
+                icon="mail"
+                iconBg="bg-red-100"
+                iconColor="#ad3132"
+                title="Send a Message"
+                subtitle="We'll respond within 48 hours"
               />
-              {isSubmitting ? (
-                <>
-                  <ActivityIndicator size="small" color="#fff" />
-                  <Text className="text-white font-bold text-base ml-2">Sending...</Text>
-                </>
-              ) : (
-                <>
-                  <Ionicons name="send" size={18} color="#fff" />
-                  <Text className="text-white font-bold text-base ml-2">Send Message</Text>
-                </>
-              )}
-            </Pressable>
+
+              <InputField
+                label="Full Name"
+                value={name}
+                onChangeText={setName}
+                placeholder="Your name"
+                error={errors.name}
+                required
+              />
+
+              <InputField
+                label="Email"
+                value={email}
+                onChangeText={setEmail}
+                placeholder="your@email.com"
+                keyboardType="email-address"
+                error={errors.email}
+                required
+              />
+
+              <InputField
+                label="Country"
+                value={country}
+                onChangeText={setCountry}
+                placeholder="e.g., India"
+                error={errors.country}
+                required
+              />
+
+              <InputField
+                label="Mobile Number"
+                value={mobile}
+                onChangeText={setMobile}
+                placeholder="9876543210"
+                keyboardType="phone-pad"
+                error={errors.mobile}
+                required
+              />
+
+              <InputField
+                label="Message"
+                value={message}
+                onChangeText={setMessage}
+                placeholder="Tell us more about your query..."
+                multiline
+                error={errors.message}
+                required
+              />
+
+              <Pressable
+                onPress={submit}
+                disabled={isSubmitting}
+                className="rounded-2xl py-4 items-center flex-row justify-center overflow-hidden mt-2"
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <LinearGradient
+                  colors={isSubmitting ? ['#a1a1aa', '#71717a'] : ['#ad3132', '#8b2222']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                  }}
+                />
+                {isSubmitting ? (
+                  <>
+                    <ActivityIndicator size="small" color="#fff" />
+                    <Text className="text-white font-bold text-base ml-2">Sending...</Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="send" size={18} color="#fff" />
+                    <Text className="text-white font-bold text-base ml-2">Send Message</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
           </View>
 
           {/* FAQ Section */}
@@ -639,8 +693,8 @@ export default function ContactScreen() {
             <Text className="text-zinc-900 font-extrabold text-xl mb-4">Company Information</Text>
             
             <View className="flex-row items-start mb-4">
-              <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
-                <Ionicons name="location" size={18} color="#059669" />
+              <View className="w-10 h-10 bg-red-50 rounded-xl items-center justify-center">
+                <Ionicons name="location" size={18} color="#ad3132" />
               </View>
               <View className="ml-3 flex-1">
                 <Text className="text-zinc-800 font-semibold text-sm">Registered Office</Text>
@@ -696,8 +750,8 @@ export default function ContactScreen() {
                 <Text className="text-zinc-900 font-bold">Registered Office</Text>
                 <Text className="text-zinc-500 text-sm mt-0.5">New Delhi 110014, India</Text>
               </View>
-              <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
-                <Ionicons name="navigate" size={18} color="#059669" />
+              <View className="w-10 h-10 bg-red-50 rounded-xl items-center justify-center">
+                <Ionicons name="navigate" size={18} color="#ad3132" />
               </View>
             </View>
           </Pressable>
@@ -705,10 +759,10 @@ export default function ContactScreen() {
           {/* Social Links */}
           <View className="mx-4 mt-6">
             <Text className="text-zinc-900 font-extrabold text-xl mb-4">Follow Us</Text>
-            <View className="flex-row gap-3">
+            <View className="flex-row">
               <Pressable
                 onPress={() => openUrl('https://instagram.com/kamaayurveda')}
-                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center"
+                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center mr-2"
                 style={{
                   shadowColor: '#E1306C',
                   shadowOffset: { width: 0, height: 2 },
@@ -722,7 +776,7 @@ export default function ContactScreen() {
               </Pressable>
               <Pressable
                 onPress={() => openUrl('https://facebook.com/kamaayurveda')}
-                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center"
+                className="flex-1 bg-white rounded-2xl py-3 flex-row items-center justify-center mr-2"
                 style={{
                   shadowColor: '#1877F2',
                   shadowOffset: { width: 0, height: 2 },
@@ -755,3 +809,27 @@ export default function ContactScreen() {
     </SafeAreaView>
   );
 }
+
+const contactFormUi = StyleSheet.create({
+  inputBase: {
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    backgroundColor: '#f8fafc',
+    color: '#0f172a',
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  inputSingle: {
+    height: 56,
+  },
+  textarea: {
+    minHeight: 120,
+    paddingTop: 28,
+  },
+  inputError: {
+    borderColor: '#f87171',
+    backgroundColor: '#fef2f2',
+  },
+});

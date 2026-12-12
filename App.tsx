@@ -6,7 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Provider, useSelector } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as NavigationBar from 'expo-navigation-bar';
-import { Platform, View, ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { Platform, View, ActivityIndicator } from 'react-native';
 import Toast from 'react-native-toast-message';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
@@ -20,6 +20,19 @@ import { initializeAnalytics } from './src/utils/analytics';
 import { loadPersistedCart, savePersistedCart } from './src/lib/cartPersistence';
 import { setItems } from './src/store/slices/cartSlice';
 import FreeProductAutoManager from './src/components/FreeProductAutoManager';
+
+// Safe Crashlytics init — skip if native module isn't linked
+(() => {
+  try {
+    const crashlytics = require('@react-native-firebase/crashlytics').default;
+    if (crashlytics && typeof crashlytics === 'function') {
+      crashlytics().setCrashlyticsCollectionEnabled(true);
+      console.log('[Crashlytics] Initialized');
+    }
+  } catch {
+    console.warn('[Crashlytics] Native module not available, skipping');
+  }
+})();
 
 // Navigation state persistence key
 const NAVIGATION_STATE_KEY = 'navigation_state_v1';
@@ -157,7 +170,7 @@ function InnerApp() {
   // Show loading while restoring navigation state
   if (!isReady) {
     return (
-      <View style={styles.loadingContainer}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#faf8f5' }}>
         <ActivityIndicator size="large" color="#8B4513" />
       </View>
     );
@@ -192,14 +205,6 @@ function InnerApp() {
   );
 }
 
-const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#faf8f5',
-  },
-});
 
 export default function App() {
   return (

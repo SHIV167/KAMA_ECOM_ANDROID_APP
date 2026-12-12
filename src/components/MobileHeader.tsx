@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Dimensions,
   FlatList,
   Image,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -14,17 +16,18 @@ import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RootState } from '../store';
-import OffersPopup from './OffersPopup';
+import OffersPopup, { type AppliedCouponInfo } from './OffersPopup';
 import SlideOver from './SlideOver';
 import SafeBottomBar from './SafeBottomBar';
-import { removeFromCart, setQty } from '../store/slices/cartSlice';
+import { removeFromCart, setQty, setCoupon, removeCoupon } from '../store/slices/cartSlice';
 import { apiRequest } from '../lib/api';
 import Toast from 'react-native-toast-message';
 
 function toAbsoluteUrl(url?: string): string | undefined {
   if (!url) return undefined;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
+  const rawBase = process.env.EXPO_PUBLIC_API_URL;
+  const base = rawBase === undefined || rawBase === null ? undefined : String(rawBase).replace(/\/$/, '');
   if (!base) return url;
   return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
 }
@@ -82,17 +85,53 @@ export default function MobileHeader({
   title = '',
   showBack = false,
   hideAnnouncement = false,
+  hideRightActions = false,
+  hideSearchIcon = false,
   onBack,
 }: {
   title?: string;
   showBack?: boolean;
   hideAnnouncement?: boolean;
+  hideRightActions?: boolean;
+  hideSearchIcon?: boolean;
   onBack?: () => void;
 }) {
   const themeColor = '#ad3132';
   const navigation = useNavigation<any>();
   const dispatch = useDispatch();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = Dimensions.get('window');
+
+  // Responsive scaling factor based on screen width
+  const isTablet = screenWidth >= 768;
+  const isLargeTablet = screenWidth >= 1024;
+  const scale = isTablet ? Math.min(screenWidth / 375, 1.3) : screenWidth / 375;
+
+  // Responsive cart popup width
+  const cartPopupWidth = isLargeTablet ? 460 : isTablet ? 400 : 340;
+
+  // Responsive header sizing
+  const headerHeight = isLargeTablet ? 72 : isTablet ? 64 : 56;
+  const iconBtnSize = isLargeTablet ? 48 : isTablet ? 44 : 40;
+  const iconSize = isLargeTablet ? 26 : isTablet ? 24 : 22;
+  const backIconSize = isLargeTablet ? 28 : isTablet ? 26 : 24;
+  const titleSize = isLargeTablet ? 20 : isTablet ? 18 : 16;
+  const logoMainSize = isLargeTablet ? 28 : isTablet ? 25 : 22;
+  const logoSubSize = isLargeTablet ? 12 : isTablet ? 11 : 10;
+  const horizontalPad = isLargeTablet ? 24 : isTablet ? 20 : 16;
+
+  // Modern translucent button style for icons — improves visibility on red bg
+  const iconButtonStyle = {
+    width: iconBtnSize,
+    height: iconBtnSize,
+    borderRadius: iconBtnSize / 2,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  };
+  
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [offersOpen, setOffersOpen] = useState(false);
@@ -115,10 +154,13 @@ export default function MobileHeader({
   }, [announcementMessages.length, showBack]);
 
   const items = useSelector((s: RootState) => s.cart.items);
+  const appliedCoupon = useSelector((s: RootState) => s.cart.appliedCoupon);
   const isAuthenticated = useSelector((s: RootState) => Boolean((s as any).auth?.isAuthenticated));
 
   const cartQty = useMemo(() => items.reduce((sum, i) => sum + (i.qty || 0), 0), [items]);
   const cartTotal = useMemo(() => items.reduce((sum, i) => sum + (i.qty || 0) * (i.price || 0), 0), [items]);
+  const couponDiscount = appliedCoupon?.discountAmount || 0;
+  const finalCartTotal = Math.max(0, cartTotal - couponDiscount);
 
   // Removed cart and account animations - static icons now
 
@@ -200,6 +242,14 @@ export default function MobileHeader({
     setOffersOpen(true);
   };
 
+  const handleApplyCoupon = (info: AppliedCouponInfo) => {
+    dispatch(setCoupon(info));
+  };
+
+  const handleRemoveCoupon = () => {
+    dispatch(removeCoupon());
+  };
+
   const goToTab = (tab: 'Home' | 'Categories' | 'Collections' | 'Blogs' | 'Account') => {
     closeAll();
     navigation.navigate(tab);
@@ -250,6 +300,11 @@ export default function MobileHeader({
     navigation.navigate('Appointments');
   };
 
+  const openEGiftCards = () => {
+    closeAll();
+    navigation.navigate('EGiftCards');
+  };
+
   const handleBack = () => {
     if (onBack) {
       onBack();
@@ -263,75 +318,174 @@ export default function MobileHeader({
 
   return (
     <>
-      <OffersPopup open={offersOpen} onClose={() => setOffersOpen(false)} />
+      <OffersPopup
+        open={offersOpen}
+        onClose={() => setOffersOpen(false)}
+        cartTotal={cartTotal}
+        appliedCoupon={appliedCoupon}
+        onApplyCoupon={handleApplyCoupon}
+        onRemoveCoupon={handleRemoveCoupon}
+      />
+      <View style={{ backgroundColor: themeColor }}>
+        <View style={{ paddingTop: insets.top }} />
 
-      {!showBack && !hideAnnouncement ? (
-        <View
-          className="items-center justify-center"
-          style={{ backgroundColor: themeColor, paddingTop: insets.top, paddingBottom: 10, paddingHorizontal: 16 }}
-        >
-          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '600', textAlign: 'center', letterSpacing: 0.5 }}>{announcementMessages[currentAnnouncement]}</Text>
-        </View>
-      ) : null}
-
-      <View style={{ height: 56, backgroundColor: themeColor }}>
-        <View className="flex-1 flex-row items-center justify-between px-4">
-          {showBack ? (
-            <Pressable onPress={handleBack} hitSlop={10} className="w-10 h-10 items-center justify-center -ml-2">
-              <Ionicons name="chevron-back" size={26} color="#fff" />
-            </Pressable>
-          ) : (
-            <Pressable onPress={openMenu} hitSlop={10} className="w-10 h-10 items-center justify-center -ml-2">
-              <Ionicons name="menu" size={26} color="#fff" />
-            </Pressable>
-          )}
-
-          <View className="flex-1 items-center justify-center">
-            {showBack ? (
-              <Text className="text-base font-semibold text-white" numberOfLines={1}>
-                {title || 'Kama'}
-              </Text>
-            ) : (
-              <View className="items-center justify-center">
-                <Text style={{ color: '#fff', fontSize: 22, fontWeight: '900', letterSpacing: 4 }}>
-                  SHIV
-                </Text>
-                <Text style={{ color: '#fff', fontSize: 10, fontWeight: '600', letterSpacing: 5, opacity: 0.95 }}>
-                  AYURVEDA
-                </Text>
-              </View>
-            )}
+        {!showBack && !hideAnnouncement ? (
+          <View
+            className="items-center justify-center"
+            style={{ paddingVertical: isTablet ? 10 : 8, paddingHorizontal: horizontalPad }}
+          >
+            <Text
+              style={{
+                color: '#fff',
+                fontSize: isTablet ? 14 : 13,
+                fontWeight: '700',
+                textAlign: 'center',
+                letterSpacing: 0.5,
+              }}
+            >
+              {announcementMessages[currentAnnouncement]}
+            </Text>
           </View>
+        ) : null}
 
-          <View className="flex-row items-center">
-            <Pressable onPress={openSearch} hitSlop={10} className="w-10 h-10 items-center justify-center">
-              <Ionicons name="search" size={22} color="#fff" />
-            </Pressable>
+        <View style={{ height: headerHeight }}>
+          <View
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: horizontalPad,
+              gap: isTablet ? 12 : 8,
+            }}
+          >
+            {showBack ? (
+              <Pressable
+                onPress={handleBack}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={({ pressed }) => [iconButtonStyle, pressed ? { opacity: 0.7 } : null]}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <Ionicons name="arrow-back" size={backIconSize} color="#fff" />
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={openMenu}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={({ pressed }) => [iconButtonStyle, pressed ? { opacity: 0.7 } : null]}
+                accessibilityRole="button"
+                accessibilityLabel="Open menu"
+              >
+                <Ionicons name="menu-outline" size={iconSize + 2} color="#fff" />
+              </Pressable>
+            )}
 
-            <Pressable onPress={openCart} hitSlop={10} className="w-10 h-10 items-center justify-center">
-              <View>
-                <Ionicons name="cart-outline" size={24} color="#fff" />
-                {cartQty > 0 && (
-                  <View
-                    pointerEvents="none"
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              {showBack ? (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: '#fff',
+                    fontSize: titleSize,
+                    fontWeight: '600',
+                  }}
+                >
+                  {title || 'Kama'}
+                </Text>
+              ) : (
+                <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                  <Text
                     style={{
-                      position: 'absolute',
-                      top: -8,
-                      right: -8,
+                      color: '#fff',
+                      fontSize: logoMainSize,
+                      fontWeight: '900',
+                      letterSpacing: 4,
                     }}
                   >
-                    <View className="h-5 min-w-[20px] px-1 rounded-full bg-red-600 items-center justify-center">
-                      <Text className="text-white text-[11px] font-semibold">{cartQty}</Text>
-                    </View>
-                  </View>
+                    SHIV
+                  </Text>
+                  <Text
+                    style={{
+                      color: '#fff',
+                      fontSize: logoSubSize,
+                      fontWeight: '600',
+                      letterSpacing: 5,
+                      opacity: 0.95,
+                    }}
+                  >
+                    AYURVEDA
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {!hideRightActions ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: isTablet ? 10 : 6 }}>
+                {!hideSearchIcon && (
+                  <Pressable
+                    onPress={openSearch}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                    style={({ pressed }) => [iconButtonStyle, pressed ? { opacity: 0.7 } : null]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Search"
+                  >
+                    <Ionicons name="search-outline" size={iconSize} color="#fff" />
+                  </Pressable>
                 )}
+
+                <Pressable
+                  onPress={openCart}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={({ pressed }) => [iconButtonStyle, pressed ? { opacity: 0.7 } : null]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open cart"
+                >
+                  <View>
+                    <Ionicons name="bag-handle-outline" size={iconSize} color="#fff" />
+                    {cartQty > 0 && (
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          position: 'absolute',
+                          top: -7,
+                          right: -9,
+                        }}
+                      >
+                        <View
+                          style={{
+                            height: isTablet ? 22 : 20,
+                            minWidth: isTablet ? 22 : 20,
+                            paddingHorizontal: 5,
+                            borderRadius: 999,
+                            backgroundColor: '#fbbf24',
+                            borderWidth: 2,
+                            borderColor: themeColor,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: '#7c2d12',
+                              fontSize: isTablet ? 12 : 11,
+                              fontWeight: '800',
+                            }}
+                          >
+                            {cartQty}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
               </View>
-            </Pressable>
+            ) : null}
           </View>
         </View>
-      </View>
+    </View>
 
-      <SlideOver open={menuOpen} onClose={closeAll} width={320} side="left">
+      <SlideOver open={menuOpen} onClose={closeAll} width={isLargeTablet ? 380 : isTablet ? 360 : 320} side="left">
         <LinearGradient
           colors={[themeColor, '#7f1d1d']}
           start={{ x: 0, y: 0 }}
@@ -345,18 +499,39 @@ export default function MobileHeader({
               </Text>
               <Text className="text-white text-lg font-extrabold mt-1">Menu</Text>
             </View>
-            <Pressable onPress={closeAll} hitSlop={10} className="w-10 h-10 items-center justify-center">
+            <Pressable
+              onPress={closeAll}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                borderWidth: 1,
+                borderColor: 'rgba(255, 255, 255, 0.28)',
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Close menu"
+            >
               <Ionicons name="close" size={22} color="#fff" />
             </Pressable>
           </View>
         </LinearGradient>
 
-        <View className="px-3 py-4">
-          <Pressable
-            onPress={() => goToTab('Home')}
-            className="flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+        >
+          <View className="px-3 py-4">
+            <Pressable
+              onPress={() => goToTab('Home')}
+              className="flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="home-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#fef2f2', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="home" size={18} color={themeColor} />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Home</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
@@ -366,9 +541,11 @@ export default function MobileHeader({
               onPress={() => setCategoriesOpen((p) => !p)}
               className="flex-row items-center px-4 py-3"
             >
-              <Ionicons name="grid-outline" size={18} color={themeColor} />
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#fef2f2', alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="grid" size={18} color={themeColor} />
+              </View>
               <Text className="text-zinc-900 font-semibold ml-3 flex-1">Categories</Text>
-              <Ionicons name={categoriesOpen ? 'remove' : 'add'} size={18} color="#111827" />
+              <Ionicons name={categoriesOpen ? 'chevron-up' : 'chevron-down'} size={18} color="#71717a" />
             </Pressable>
 
             {categoriesOpen ? (
@@ -398,9 +575,11 @@ export default function MobileHeader({
               onPress={() => setCollectionsOpen((p) => !p)}
               className="flex-row items-center px-4 py-3"
             >
-              <Ionicons name="layers-outline" size={18} color={themeColor} />
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="layers" size={18} color="#2563eb" />
+              </View>
               <Text className="text-zinc-900 font-semibold ml-3 flex-1">Collections</Text>
-              <Ionicons name={collectionsOpen ? 'remove' : 'add'} size={18} color="#111827" />
+              <Ionicons name={collectionsOpen ? 'chevron-up' : 'chevron-down'} size={18} color="#71717a" />
             </Pressable>
 
             {collectionsOpen ? (
@@ -429,8 +608,21 @@ export default function MobileHeader({
             onPress={() => goToTab('Blogs')}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="newspaper-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#fef3c7', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="newspaper" size={18} color="#d97706" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Blogs</Text>
+            <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
+          </Pressable>
+
+          <Pressable
+            onPress={openEGiftCards}
+            className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
+          >
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#fce7f3', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="gift" size={18} color="#db2777" />
+            </View>
+            <Text className="text-zinc-900 font-semibold ml-3 flex-1">eGift Cards</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
 
@@ -438,7 +630,9 @@ export default function MobileHeader({
             onPress={openStoreLocator}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="location-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#ecfdf5', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="location" size={18} color="#059669" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Store Locator</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
@@ -447,7 +641,9 @@ export default function MobileHeader({
             onPress={openAppointments}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="calendar-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#f5f3ff', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="calendar" size={18} color="#7c3aed" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Book Appointment</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
@@ -456,7 +652,9 @@ export default function MobileHeader({
             onPress={openContact}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="call-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#ecfeff', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="call" size={18} color="#0891b2" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Contact Us</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
@@ -465,7 +663,9 @@ export default function MobileHeader({
             onPress={openCareers}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="briefcase-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#fff7ed', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="briefcase" size={18} color="#ea580c" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Careers</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
@@ -474,53 +674,56 @@ export default function MobileHeader({
             onPress={() => goToTab('Account')}
             className="mt-3 flex-row items-center px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200"
           >
-            <Ionicons name="person-outline" size={18} color={themeColor} />
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="person" size={18} color="#475569" />
+            </View>
             <Text className="text-zinc-900 font-semibold ml-3 flex-1">Account</Text>
             <Ionicons name="chevron-forward" size={18} color="#a1a1aa" />
           </Pressable>
-        </View>
+          </View>
+        </ScrollView>
       </SlideOver>
 
-      <SlideOver open={cartOpen} onClose={closeAll} width={340}>
-        <View className="pt-12 px-4 border-b border-zinc-200">
+      <SlideOver open={cartOpen} onClose={closeAll} width={cartPopupWidth}>
+        <View style={{ paddingTop: 12 * scale, paddingHorizontal: 16 * scale, paddingBottom: 16 * scale, borderBottomWidth: 1, borderBottomColor: '#e4e4e7' }}>
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center flex-1 pr-2">
-              <Text className="text-sm text-zinc-600 font-medium">
+              <Text style={{ fontSize: 14 * scale, color: '#52525b', fontWeight: '500' }}>
                 {cartQty} {cartQty === 1 ? 'item' : 'items'} in your bag -
               </Text>
-              <Pressable onPress={openCartPage} hitSlop={10} className="ml-2 bg-zinc-900/10 px-2 py-1 rounded">
-                <Text className="text-sm text-zinc-700 font-medium">View Bag</Text>
+              <Pressable onPress={openCartPage} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ marginLeft: 8 * scale, backgroundColor: 'rgba(24, 24, 27, 0.1)', paddingHorizontal: 8 * scale, paddingVertical: 4 * scale, borderRadius: 6 }}>
+                <Text style={{ fontSize: 14 * scale, color: '#3f3f46', fontWeight: '500' }}>View Bag</Text>
               </Pressable>
             </View>
-            <Pressable onPress={closeAll} hitSlop={10} className="w-9 h-9 items-center justify-center">
-              <Ionicons name="close" size={20} color="#111" />
+            <Pressable onPress={closeAll} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ width: 36 * scale, height: 36 * scale, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="close" size={20 * scale} color="#111" />
             </Pressable>
           </View>
         </View>
 
-        <View className="flex-1 px-4 py-4">
+        <View style={{ flex: 1, paddingHorizontal: 16 * scale, paddingVertical: 16 * scale }}>
           {items.length === 0 ? (
-            <View className="flex-1">
-              <View className="items-center justify-center py-10">
-                <Ionicons name="cart-outline" size={56} color="#d1d5db" />
-                <Text className="text-lg font-semibold text-zinc-900 mt-4">Your Shopping Bag Is Empty</Text>
+            <View style={{ flex: 1 }}>
+              <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 40 * scale }}>
+                <Ionicons name="cart-outline" size={56 * scale} color="#d1d5db" />
+                <Text style={{ fontSize: 18 * scale, fontWeight: '600', color: '#18181b', marginTop: 16 * scale }}>Your Shopping Bag Is Empty</Text>
                 <Pressable
                   onPress={closeAll}
-                  className="bg-zinc-900 rounded-lg px-6 py-3 mt-4"
-                  hitSlop={10}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  style={{ backgroundColor: '#18181b', borderRadius: 8 * scale, paddingHorizontal: 24 * scale, paddingVertical: 12 * scale, marginTop: 16 * scale }}
                 >
-                  <Text className="text-white font-semibold">Continue Shopping</Text>
+                  <Text style={{ color: '#fff', fontWeight: '600', fontSize: 16 * scale }}>Continue Shopping</Text>
                 </Pressable>
               </View>
 
-              <View className="mt-2">
-                <Text className="text-base font-semibold text-zinc-900 mb-3">Recommendations</Text>
+              <View style={{ marginTop: 8 * scale }}>
+                <Text style={{ fontSize: 16 * scale, fontWeight: '600', color: '#18181b', marginBottom: 12 * scale }}>Recommendations</Text>
 
-                <View className="relative" style={{ minHeight: 200 }}>
+                <View style={{ position: 'relative', minHeight: 200 * scale }}>
                   {recLoading ? (
-                    <View className="flex-row gap-3">
-                      <View className="w-[150px] h-[190px] bg-zinc-100 rounded-xl" />
-                      <View className="w-[150px] h-[190px] bg-zinc-100 rounded-xl" />
+                    <View className="flex-row">
+                      <View style={{ width: 150 * scale, height: 190 * scale, backgroundColor: '#f4f4f5', borderRadius: 12 * scale, marginRight: 12 * scale }} />
+                      <View style={{ width: 150 * scale, height: 190 * scale, backgroundColor: '#f4f4f5', borderRadius: 12 * scale }} />
                     </View>
                   ) : (
                     <>
@@ -532,25 +735,25 @@ export default function MobileHeader({
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={{ paddingHorizontal: 0 }}
                         onScrollToIndexFailed={() => {}}
-                        getItemLayout={(_, index) => ({ length: 172, offset: 172 * index, index })}
-                        ItemSeparatorComponent={() => <View className="w-3" />}
+                        getItemLayout={(_, index) => ({ length: 172 * scale, offset: 172 * scale * index, index })}
+                        ItemSeparatorComponent={() => <View style={{ width: 12 * scale }} />}
                         renderItem={({ item }) => {
                           const img = toAbsoluteUrl(item.imageUrl || item.images?.[0]);
                           const price = item.discountedPrice ?? item.price;
 
                           return (
-                            <View className="w-[160px] bg-white border border-zinc-200 rounded-xl p-3">
-                              <View className="bg-zinc-50 rounded-lg overflow-hidden items-center justify-center" style={{ height: 96 }}>
+                            <View style={{ width: 160 * scale, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e4e4e7', borderRadius: 12 * scale, padding: 12 * scale }}>
+                              <View style={{ backgroundColor: '#f4f4f5', borderRadius: 8 * scale, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', height: 96 * scale }}>
                                 {img ? (
-                                  <Image source={{ uri: img }} style={{ width: 96, height: 96 }} resizeMode="cover" />
+                                  <Image source={{ uri: img }} style={{ width: 96 * scale, height: 96 * scale }} resizeMode="cover" />
                                 ) : (
-                                  <View style={{ width: 96, height: 96 }} />
+                                  <View style={{ width: 96 * scale, height: 96 * scale }} />
                                 )}
                               </View>
-                              <Text className="text-sm font-semibold text-zinc-900 text-center mt-2" numberOfLines={2}>
+                              <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b', textAlign: 'center', marginTop: 8 * scale }} numberOfLines={2}>
                                 {item.name}
                               </Text>
-                              <Text className="text-xs text-zinc-600 text-center mt-1">
+                              <Text style={{ fontSize: 12 * scale, color: '#52525b', textAlign: 'center', marginTop: 4 * scale }}>
                                 {typeof price === 'number' ? `₹${Math.round(price)}` : ''}
                               </Text>
                               <Pressable
@@ -559,10 +762,10 @@ export default function MobileHeader({
                                   const idOrSlug = String(item.slug || item._id || item.id);
                                   navigation.navigate('ProductDetails', { idOrSlug });
                                 }}
-                                className="bg-[#4b3a33] rounded-md px-3 py-2 mt-3 items-center"
-                                hitSlop={10}
+                                style={{ backgroundColor: '#4b3a33', borderRadius: 6 * scale, paddingHorizontal: 12 * scale, paddingVertical: 8 * scale, marginTop: 12 * scale, alignItems: 'center' }}
+                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                               >
-                                <Text className="text-white text-xs font-semibold">View</Text>
+                                <Text style={{ color: '#fff', fontSize: 12 * scale, fontWeight: '600' }}>View</Text>
                               </Pressable>
                             </View>
                           );
@@ -574,21 +777,21 @@ export default function MobileHeader({
                           pointerEvents="box-none"
                           style={{
                             position: 'absolute',
-                            left: -4,
-                            right: -4,
-                            top: 88,
+                            left: -4 * scale,
+                            right: -4 * scale,
+                            top: 88 * scale,
                             flexDirection: 'row',
                             justifyContent: 'space-between',
                           }}
                         >
-                          <Pressable onPress={() => scrollRecommended('prev')} hitSlop={10}>
-                            <View className="w-9 h-9 rounded-full bg-white border border-zinc-200 items-center justify-center">
-                              <Ionicons name="chevron-back" size={20} color="#111" />
+                          <Pressable onPress={() => scrollRecommended('prev')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                            <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e4e4e7', alignItems: 'center', justifyContent: 'center' }}>
+                              <Ionicons name="chevron-back" size={20 * scale} color="#111" />
                             </View>
                           </Pressable>
-                          <Pressable onPress={() => scrollRecommended('next')} hitSlop={10}>
-                            <View className="w-9 h-9 rounded-full bg-white border border-zinc-200 items-center justify-center">
-                              <Ionicons name="chevron-forward" size={20} color="#111" />
+                          <Pressable onPress={() => scrollRecommended('next')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                            <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e4e4e7', alignItems: 'center', justifyContent: 'center' }}>
+                              <Ionicons name="chevron-forward" size={20 * scale} color="#111" />
                             </View>
                           </Pressable>
                         </View>
@@ -599,12 +802,12 @@ export default function MobileHeader({
               </View>
             </View>
           ) : (
-            <View className="gap-4">
+            <View>
               {promoMessages.length > 0 ? (
-                <View className="bg-amber-50 border border-amber-100 rounded-xl p-4">
-                  <View className="flex-row items-start gap-2">
-                    <Ionicons name="gift-outline" size={18} color="#d97706" style={{ marginTop: 1 }} />
-                    <Text className="text-sm text-zinc-800 flex-1">{promoMessages[0].message}</Text>
+                <View style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fde68a', borderRadius: 12 * scale, padding: 16 * scale }}>
+                  <View className="flex-row items-start">
+                    <Ionicons name="gift-outline" size={18 * scale} color="#d97706" style={{ marginTop: 1 * scale, marginRight: 8 * scale }} />
+                    <Text style={{ fontSize: 14 * scale, color: '#27272a', flex: 1 }}>{promoMessages[0].message}</Text>
                   </View>
                 </View>
               ) : null}
@@ -612,51 +815,68 @@ export default function MobileHeader({
               {items.slice(0, 6).map((it) => {
                 const src = toAbsoluteUrl(it.imageUrl);
                 const lineTotal = Math.round((it.qty || 0) * (it.price || 0));
+                const isFree = Boolean((it as any).isFree);
+                const isGift = Boolean((it as any).isGift);
                 return (
-                  <View key={it.id} className="flex-row items-center gap-3">
-                    <View className="h-12 w-12 rounded bg-zinc-100 overflow-hidden">
-                      {src ? <Image source={{ uri: src }} style={{ width: 48, height: 48 }} /> : null}
+                  <View key={`${it.id}-${isFree ? 'free' : 'paid'}-${isGift ? 'gift' : 'nogift'}`} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 * scale }}>
+                    <View style={{ height: 48 * scale, width: 48 * scale, borderRadius: 8 * scale, backgroundColor: '#f4f4f5', overflow: 'hidden', marginRight: 12 * scale }}>
+                      {src ? <Image source={{ uri: src }} style={{ width: 48 * scale, height: 48 * scale }} /> : null}
                     </View>
 
-                    <View className="flex-1">
+                    <View style={{ flex: 1 }}>
                       <View className="flex-row items-start justify-between">
-                        <View className="flex-1 pr-2">
-                          <Text className="text-sm font-semibold text-zinc-900" numberOfLines={2}>
+                        <View style={{ flex: 1, paddingRight: 8 * scale }}>
+                          <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }} numberOfLines={2}>
                             {it.name}
                           </Text>
+                          {isFree || isGift ? (
+                            <View style={{ marginTop: 4 * scale, alignSelf: 'flex-start', paddingHorizontal: 8 * scale, paddingVertical: 2 * scale, borderRadius: 9999, backgroundColor: isFree ? '#d1fae5' : '#ede9fe' }}>
+                              <Text style={{ fontSize: 10 * scale, fontWeight: '800', color: isFree ? '#065f46' : '#5b21b6' }}>
+                                {isFree ? 'Free Product' : 'Gift Product'}
+                              </Text>
+                            </View>
+                          ) : null}
                         </View>
-                        <Text className="text-sm font-semibold text-zinc-900">₹{lineTotal}</Text>
+                        <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>{isFree || isGift ? '₹0' : `₹${lineTotal}`}</Text>
                       </View>
 
-                      <View className="flex-row items-center mt-2">
-                        <Pressable
-                          onPress={() => dispatch(setQty({ id: it.id, qty: Math.max(1, (it.qty || 1) - 1) }))}
-                          hitSlop={10}
-                          className="w-7 h-7 rounded border border-zinc-200 items-center justify-center bg-white"
-                        >
-                          <Ionicons name="remove" size={14} color="#111" />
-                        </Pressable>
-                        <View className="w-9 items-center">
-                          <Text className="text-sm font-semibold text-zinc-900">{it.qty}</Text>
-                        </View>
-                        <Pressable
-                          onPress={() => {
-                            const nextQty = (it.qty || 1) + 1;
-                            if (nextQty > 10) {
-                              Alert.alert('Limit reached', 'Maximum 10 units per product allowed');
-                              return;
-                            }
-                            dispatch(setQty({ id: it.id, qty: nextQty }));
-                          }}
-                          hitSlop={10}
-                          className="w-7 h-7 rounded border border-zinc-200 items-center justify-center bg-white"
-                        >
-                          <Ionicons name="add" size={14} color="#111" />
-                        </Pressable>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 * scale }}>
+                        {isFree || isGift ? (
+                          <View style={{ paddingHorizontal: 8 * scale, paddingVertical: 4 * scale, borderRadius: 8 * scale, borderWidth: 1, borderColor: '#e4e4e7', backgroundColor: '#fafafa' }}>
+                            <Text style={{ fontSize: 12 * scale, fontWeight: '600', color: '#3f3f46' }}>Qty: {it.qty || 1}</Text>
+                          </View>
+                        ) : (
+                          <>
+                            <Pressable
+                              onPress={() => dispatch(setQty({ id: it.id, qty: Math.max(1, (it.qty || 1) - 1), isFree, isGift }))}
+                              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                              style={{ width: 28 * scale, height: 28 * scale, borderRadius: 6 * scale, borderWidth: 1, borderColor: '#e4e4e7', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}
+                            >
+                              <Ionicons name="remove" size={14 * scale} color="#111" />
+                            </Pressable>
+                            <View style={{ width: 36 * scale, alignItems: 'center' }}>
+                              <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>{it.qty}</Text>
+                            </View>
+                            <Pressable
+                              onPress={() => {
+                                const nextQty = (it.qty || 1) + 1;
+                                if (nextQty > 10) {
+                                  Alert.alert('Limit reached', 'Maximum 10 units per product allowed');
+                                  return;
+                                }
+                                dispatch(setQty({ id: it.id, qty: nextQty, isFree, isGift }));
+                              }}
+                              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                              style={{ width: 28 * scale, height: 28 * scale, borderRadius: 6 * scale, borderWidth: 1, borderColor: '#e4e4e7', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}
+                            >
+                              <Ionicons name="add" size={14 * scale} color="#111" />
+                            </Pressable>
+                          </>
+                        )}
 
                         <Pressable
                           onPress={() => {
-                            dispatch(removeFromCart({ id: it.id }));
+                            dispatch(removeFromCart({ id: it.id, isFree, isGift }));
                             Toast.show({
                               type: 'error',
                               text1: 'Removed from Bag',
@@ -667,55 +887,81 @@ export default function MobileHeader({
                               bottomOffset: 100,
                             });
                           }}
-                          hitSlop={10}
-                          className="ml-3 w-7 h-7 items-center justify-center"
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          style={{ marginLeft: 12 * scale, width: 28 * scale, height: 28 * scale, alignItems: 'center', justifyContent: 'center' }}
                         >
-                          <Ionicons name="close" size={18} color="#991b1b" />
+                          <Ionicons name="close" size={18 * scale} color="#991b1b" />
                         </Pressable>
                       </View>
 
-                      <Text className="text-xs text-zinc-500 mt-1">
-                        {it.qty} × ₹{Math.round(it.price || 0)}
+                      <Text style={{ fontSize: 12 * scale, color: '#71717a', marginTop: 4 * scale }}>
+                        {it.qty} × {(isFree || isGift) ? '₹0' : `₹${Math.round(it.price || 0)}`}
                       </Text>
                     </View>
                   </View>
                 );
               })}
 
-              <View className="h-px bg-zinc-200 my-2" />
-              <View className="flex-row items-center justify-between">
-                <Text className="text-zinc-700">Subtotal</Text>
-                <Text className="text-zinc-900 font-semibold">₹{Math.round(cartTotal)}</Text>
+              <View style={{ height: 1, backgroundColor: '#e4e4e7', marginVertical: 8 * scale }} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 14 * scale, color: '#3f3f46' }}>Subtotal</Text>
+                <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>₹{Math.round(cartTotal)}</Text>
               </View>
+              {couponDiscount > 0 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 * scale }}>
+                  <Text style={{ fontSize: 12 * scale, color: '#047857' }}>Coupon ({appliedCoupon?.code})</Text>
+                  <Text style={{ fontSize: 12 * scale, fontWeight: '600', color: '#047857' }}>-₹{Math.round(couponDiscount)}</Text>
+                </View>
+              )}
+              {couponDiscount > 0 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 * scale }}>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>Total</Text>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '800', color: '#18181b' }}>₹{Math.round(finalCartTotal)}</Text>
+                </View>
+              )}
             </View>
           )}
         </View>
 
         {items.length > 0 ? (
-          <SafeBottomBar minBottomPadding={60} className="border-t border-zinc-200 bg-white px-4 py-4">
+          <SafeBottomBar minBottomPadding={60} style={{ borderTopWidth: 1, borderTopColor: '#e4e4e7', backgroundColor: '#fff', paddingHorizontal: 16 * scale, paddingVertical: 16 * scale }}>
             <Pressable
               onPress={openOffers}
-              className="w-full mb-4 bg-[#4b3a33] rounded-md py-3 items-center"
-              hitSlop={10}
+              style={{ width: '100%', marginBottom: 16 * scale, backgroundColor: '#4b3a33', borderRadius: 6 * scale, paddingVertical: 12 * scale, alignItems: 'center' }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text className="text-white font-semibold text-xs" style={{ letterSpacing: 1 }}>
-                APPLY OFFERS
+              <Text style={{ color: '#fff', fontWeight: '600', fontSize: 12 * scale, letterSpacing: 1 }}>
+                {appliedCoupon ? `OFFER APPLIED: ${appliedCoupon.code}` : 'APPLY OFFERS'}
               </Text>
             </Pressable>
 
-            <View className="flex-row items-center justify-between mb-4 py-3 border-y border-zinc-200">
-              <Text className="text-sm font-medium text-zinc-900">Subtotal</Text>
-              <Text className="text-sm font-semibold text-zinc-900">₹{Math.round(cartTotal)}</Text>
+            <View style={{ marginBottom: 16 * scale, paddingVertical: 12 * scale, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#e4e4e7' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 14 * scale, fontWeight: '500', color: '#18181b' }}>Subtotal</Text>
+                <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>₹{Math.round(cartTotal)}</Text>
+              </View>
+              {couponDiscount > 0 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 * scale }}>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '500', color: '#047857' }}>Coupon Discount ({appliedCoupon?.code})</Text>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#047857' }}>-₹{Math.round(couponDiscount)}</Text>
+                </View>
+              )}
+              {couponDiscount > 0 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 * scale }}>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '600', color: '#18181b' }}>Total</Text>
+                  <Text style={{ fontSize: 14 * scale, fontWeight: '800', color: '#18181b' }}>₹{Math.round(finalCartTotal)}</Text>
+                </View>
+              )}
             </View>
 
-            <Pressable onPress={openCheckout} hitSlop={10}>
+            <Pressable onPress={openCheckout} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <LinearGradient
                 colors={GOLD_GRADIENT_COLORS}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
-                style={{ borderRadius: 12, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' }}
+                style={{ borderRadius: 12 * scale, paddingVertical: 14 * scale, alignItems: 'center', justifyContent: 'center' }}
               >
-                <Text className="text-black font-semibold">Checkout</Text>
+                <Text style={{ color: '#000', fontWeight: '600', fontSize: 16 * scale }}>Checkout</Text>
               </LinearGradient>
             </Pressable>
           </SafeBottomBar>

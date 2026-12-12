@@ -1,13 +1,15 @@
 import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Image,
   Pressable,
+  StyleSheet,
   ScrollView,
   Text,
   TextInput,
@@ -18,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useDispatch, useSelector } from 'react-redux';
 import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
+import { useResponsive } from '../hooks/useResponsive';
 import { addGiftCardToCart } from '../store/slices/giftCardSlice';
 import type { RootState } from '../store';
 
@@ -95,13 +98,57 @@ function isEmail(value: string) {
 export default function EGiftCardsScreen() {
   const navigation = useNavigation<any>();
   const dispatch = useDispatch();
+  const { isTablet, formWidth } = useResponsive();
   const user = useSelector((s: RootState) => s.auth.user);
 
-  const { data, isLoading, isError, error, refetch } = useQuery<GiftCardTemplate[]>({
+  const { data, status, isFetching, isError, error, refetch } = useQuery<GiftCardTemplate[]>({
     queryKey: ['egiftcards'],
-    queryFn: async () => apiRequest<GiftCardTemplate[]>('GET', '/api/egiftcards', undefined, { auth: false }),
-    staleTime: 0,
+    queryFn: async ({ signal }) => {
+      const res = await apiRequest<unknown>('GET', '/api/egiftcards', undefined, { auth: false, signal });
+      // Normalize: handle both [...] and { templates: [...] } or { data: [...] }
+      if (Array.isArray(res)) return res as GiftCardTemplate[];
+      const obj = res as any;
+      // Try common wrapper keys
+      const wrapped =
+        obj?.templates ??
+        obj?.data ??
+        obj?.items ??
+        obj?.giftCards ??
+        obj?.giftCardTemplates ??
+        obj?.egiftcards ??
+        obj?.egiftCards ??
+        obj?.cards;
+      if (Array.isArray(wrapped)) return wrapped as GiftCardTemplate[];
+      // Deep scan: find first array value that looks like gift card templates
+      if (obj && typeof obj === 'object') {
+        for (const key of Object.keys(obj)) {
+          const val = obj[key];
+          if (Array.isArray(val) && val.length > 0 && (val[0]?.minAmount !== undefined || val[0]?.themes !== undefined || val[0]?.defaultAmount !== undefined)) {
+            return val as GiftCardTemplate[];
+          }
+        }
+      }
+      return [];
+    },
+    staleTime: 5 * 60 * 1000,
+    retry: 2,
   });
+
+  // Track first focus to avoid cancelling useQuery's initial fetch
+  const hasInitialFocus = useRef(false);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!hasInitialFocus.current) {
+        // First focus = mount: useQuery already fetching, skip refetch to avoid
+        // cancelRefetch cancelling the in-flight request
+        hasInitialFocus.current = true;
+        return;
+      }
+      // Subsequent focuses: refetch to get fresh data
+      refetch();
+    }, [refetch])
+  );
 
   useEffect(() => {
     console.log('[EGiftCardsScreen] mounted');
@@ -109,7 +156,7 @@ export default function EGiftCardsScreen() {
   }, []);
 
   useEffect(() => {
-    if (isLoading) {
+    if (status === 'pending') {
       console.log('[EGiftCardsScreen] loading');
       return;
     }
@@ -117,8 +164,8 @@ export default function EGiftCardsScreen() {
       console.log('[EGiftCardsScreen] error:', error);
       return;
     }
-    console.log('[EGiftCardsScreen] loaded:', Array.isArray(data) ? data.length : typeof data);
-  }, [data, isLoading, isError, error]);
+    console.log('[EGiftCardsScreen] loaded:', Array.isArray(data) ? data.length : typeof data, 'data:', JSON.stringify(data)?.slice(0, 200));
+  }, [data, status, isError, error]);
 
   const template = useMemo(() => {
     const list = Array.isArray(data) ? data : [];
@@ -148,7 +195,7 @@ export default function EGiftCardsScreen() {
   useEffect(() => {
     setPreviewImageFailed(false);
     setPreviewImageLoading(false);
-  }, [selectedTheme?.id]);
+  }, [selectedTheme?.id ?? null]);
 
   const clampAmount = (next: number) => {
     if (!template) return;
@@ -217,43 +264,48 @@ export default function EGiftCardsScreen() {
     Alert.alert('Added to Bag', `Gift Card ₹${Math.round(amount).toLocaleString('en-IN')} added to your bag.`);
   };
 
-  if (isLoading) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
-        <MobileHeader title="eGift Cards" showBack onBack={() => navigation.goBack()} />
+  const isPending = status === 'pending';
+  const isLoadingState = isPending || (isFetching && !data);
+  const isErrorState = !!isError;
+  const isEmptyState = !isLoadingState && !isErrorState && (!template || !template.themes?.length);
+  const hasContent = !isLoadingState && !isErrorState && !isEmptyState;
+
+  return (
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white" style={{ flex: 1 }}>
+      <MobileHeader title="eGift Cards" showBack onBack={() => navigation.goBack()} />
+
+      {isLoadingState ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
           <Text className="text-zinc-600 mt-3">Loading gift cards...</Text>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (isError || !template || !template.themes?.length) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
-        <MobileHeader title="eGift Cards" showBack onBack={() => navigation.goBack()} />
+      ) : isErrorState ? (
+        <View className="flex-1 items-center justify-center px-6">
+          <Ionicons name="gift-outline" size={60} color="#d4d4d8" />
+          <Text className="text-zinc-900 text-lg font-semibold mt-4">Unable to load gift cards</Text>
+          <Text className="text-zinc-600 text-center mt-2">Please try again.</Text>
+          <Pressable onPress={() => refetch()} className="mt-6 bg-black px-6 py-3 rounded-xl" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Text className="text-white font-semibold">Retry</Text>
+          </Pressable>
+        </View>
+      ) : isEmptyState ? (
         <View className="flex-1 items-center justify-center px-6">
           <Ionicons name="gift-outline" size={60} color="#d4d4d8" />
           <Text className="text-zinc-900 text-lg font-semibold mt-4">No gift cards available</Text>
           <Text className="text-zinc-600 text-center mt-2">Please try again later.</Text>
-          <Pressable onPress={() => refetch()} className="mt-6 bg-black px-6 py-3 rounded-xl" hitSlop={10}>
+          <Pressable onPress={() => refetch()} className="mt-6 bg-black px-6 py-3 rounded-xl" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Text className="text-white font-semibold">Retry</Text>
           </Pressable>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white" style={{ flex: 1 }}>
-      <MobileHeader title="eGift Cards" showBack onBack={() => navigation.goBack()} />
-
+      ) : (
       <ScrollView
         className="flex-1"
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 18 }}
+        contentContainerStyle={{
+          paddingBottom: 18,
+          ...(isTablet ? { maxWidth: formWidth, alignSelf: 'center', width: '100%' } : {}),
+        }}
       >
         <LinearGradient
           colors={['#e11d48', '#d97706']}
@@ -279,32 +331,30 @@ export default function EGiftCardsScreen() {
                 <View style={{ height: 210, width: '100%' }}>
                   {themeImage && !previewImageFailed ? (
                     <Image
+                      key={`preview-${selectedTheme?.id ?? 'none'}`}
                       source={{ uri: themeImage }}
                       style={{ flex: 1, width: '100%', backgroundColor: '#fff1f2' }}
                       resizeMode="cover"
                       onLoadStart={() => {
                         setPreviewImageLoading(true);
-                        console.log('[EGiftCardsScreen] preview onLoadStart');
                       }}
                       onLoadEnd={() => {
                         setPreviewImageLoading(false);
-                        console.log('[EGiftCardsScreen] preview onLoadEnd');
                       }}
                       onError={(e) => {
                         setPreviewImageLoading(false);
                         setPreviewImageFailed(true);
-                        console.log('[EGiftCardsScreen] preview onError:', (e as any)?.nativeEvent);
                       }}
                     />
                   ) : (
-                    <View className="flex-1 w-full items-center justify-center" style={{ backgroundColor: '#fff1f2' }}>
+                    <View key="preview-fallback" className="flex-1 w-full items-center justify-center" style={{ backgroundColor: '#fff1f2' }}>
                       <Ionicons name="gift" size={56} color="#fb7185" />
                       <Text className="text-rose-700 font-extrabold mt-3">Select a Theme</Text>
                       <Text className="text-zinc-600 text-xs mt-1">Preview will appear here</Text>
                     </View>
                   )}
-                  {previewImageLoading ? (
-                    <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} className="items-center justify-center">
+                  {previewImageLoading && themeImage && !previewImageFailed ? (
+                    <View key="preview-loader" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} className="items-center justify-center">
                       <ActivityIndicator />
                     </View>
                   ) : null}
@@ -322,11 +372,12 @@ export default function EGiftCardsScreen() {
 
               <Text className="text-xs text-zinc-600 mt-4">Select Theme</Text>
               <FlatList
-                data={template.themes}
+                data={template!.themes}
                 keyExtractor={(t) => String(t.id)}
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingVertical: 10, gap: 10 }}
+                contentContainerStyle={{ paddingVertical: 10 }}
+                ItemSeparatorComponent={() => <View style={{ width: 10 }} />}
                 renderItem={({ item }) => {
                   const isActive = selectedTheme?.id === item.id;
                   const uri = getThemeImage(item);
@@ -334,7 +385,7 @@ export default function EGiftCardsScreen() {
                     <Pressable
                       onPress={() => setSelectedTheme(item)}
                       className={isActive ? 'border-2 border-rose-600 rounded-xl overflow-hidden' : 'border border-zinc-200 rounded-xl overflow-hidden'}
-                      hitSlop={10}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
                       <View style={{ width: 84 }}>
                         <View className="bg-rose-50" style={{ height: 72, alignItems: 'center', justifyContent: 'center' }}>
@@ -364,24 +415,24 @@ export default function EGiftCardsScreen() {
             </View>
           </View>
 
-          <View className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+          <View style={ui.card}>
             <View className="bg-zinc-50 px-4 py-3 border-b border-zinc-200">
               <Text className="text-zinc-900 font-semibold">Select Amount</Text>
-              <Text className="text-xs text-zinc-500 mt-1">Custom Amount (₹{template.minAmount} - ₹{template.maxAmount})</Text>
+              <Text className="text-xs text-zinc-500 mt-1">Custom Amount (₹{template!.minAmount} - ₹{template!.maxAmount})</Text>
             </View>
 
             <View className="p-4">
-              <View className="flex-row flex-wrap" style={{ gap: 8 }}>
+              <View style={ui.pillWrap}>
                 {PRESET_AMOUNTS.map((p) => {
                   const active = amount === p;
                   return (
                     <Pressable
                       key={p}
                       onPress={() => clampAmount(p)}
-                      className={active ? 'px-3 py-2 rounded-xl bg-rose-600' : 'px-3 py-2 rounded-xl bg-zinc-100'}
-                      hitSlop={10}
+                      style={active ? ui.pillActive : ui.pill}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
-                      <Text className={active ? 'text-white font-extrabold text-xs' : 'text-zinc-800 font-extrabold text-xs'}>
+                      <Text style={active ? ui.pillTextActive : ui.pillText}>
                         ₹{p.toLocaleString('en-IN')}
                       </Text>
                     </Pressable>
@@ -390,113 +441,279 @@ export default function EGiftCardsScreen() {
               </View>
 
               <View className="mt-4 flex-row items-center" style={{ gap: 10 }}>
-                <Pressable onPress={() => clampAmount(amount - template.stepAmount)} className="w-11 h-11 rounded-xl bg-zinc-100 items-center justify-center" hitSlop={10}>
-                  <Ionicons name="remove" size={20} color="#111827" />
-                </Pressable>
                 <View className="flex-1">
-                  <TextInput
-                    value={String(amount)}
-                    onChangeText={(t) => clampAmount(Number(t.replace(/[^0-9]/g, '')))}
-                    keyboardType="number-pad"
-                    className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900 font-extrabold"
-                    placeholder="Enter amount"
-                  />
+                  <View style={ui.inputRow}>
+                    <Ionicons name="cash-outline" size={18} color="#64748b" />
+                    <TextInput
+                      value={String(amount)}
+                      onChangeText={(t) => clampAmount(Number(t.replace(/[^0-9]/g, '')))}
+                      keyboardType="number-pad"
+                      placeholder="Enter amount"
+                      placeholderTextColor="#94a3b8"
+                      style={ui.input}
+                    />
+                  </View>
                 </View>
-                <Pressable onPress={() => clampAmount(amount + template.stepAmount)} className="w-11 h-11 rounded-xl bg-zinc-100 items-center justify-center" hitSlop={10}>
-                  <Ionicons name="add" size={20} color="#111827" />
-                </Pressable>
               </View>
             </View>
           </View>
 
-          <View className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+          <View style={ui.card}>
             <View className="bg-zinc-50 px-4 py-3 border-b border-zinc-200">
               <Text className="text-zinc-900 font-semibold">Occasion (Optional)</Text>
             </View>
             <View className="p-4">
-              <TextInput
-                value={occasion}
-                onChangeText={setOccasion}
-                placeholder="Birthday / Anniversary / Diwali ..."
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-              />
+              <View style={ui.inputRow}>
+                <Ionicons name="sparkles-outline" size={18} color="#64748b" />
+                <TextInput
+                  value={occasion}
+                  onChangeText={setOccasion}
+                  placeholder="Birthday / Anniversary / Diwali ..."
+                  placeholderTextColor="#94a3b8"
+                  style={ui.input}
+                />
+              </View>
             </View>
           </View>
 
-          <View className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+          <View style={ui.card}>
             <View className="bg-zinc-50 px-4 py-3 border-b border-zinc-200">
               <Text className="text-zinc-900 font-semibold">Your Details</Text>
             </View>
             <View className="p-4" style={{ gap: 10 }}>
-              <TextInput
-                value={senderName}
-                onChangeText={setSenderName}
-                placeholder="Your Name"
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-              />
-              <TextInput
-                value={senderEmail}
-                onChangeText={setSenderEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                placeholder="Your Email"
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-              />
+              <View style={ui.inputRow}>
+                <Ionicons name="person-outline" size={18} color="#64748b" />
+                <TextInput
+                  value={senderName}
+                  onChangeText={setSenderName}
+                  placeholder="Your Name"
+                  placeholderTextColor="#94a3b8"
+                  style={ui.input}
+                />
+              </View>
+              <View style={ui.inputRow}>
+                <Ionicons name="mail-outline" size={18} color="#64748b" />
+                <TextInput
+                  value={senderEmail}
+                  onChangeText={setSenderEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  placeholder="Your Email"
+                  placeholderTextColor="#94a3b8"
+                  style={ui.input}
+                />
+              </View>
             </View>
           </View>
 
-          <View className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+          <View style={ui.card}>
             <View className="bg-zinc-50 px-4 py-3 border-b border-zinc-200">
               <Text className="text-zinc-900 font-semibold">Recipient Details</Text>
             </View>
             <View className="p-4" style={{ gap: 10 }}>
-              <TextInput
-                value={receiverName}
-                onChangeText={setReceiverName}
-                placeholder="Recipient's Name"
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-              />
-              <TextInput
-                value={receiverEmail}
-                onChangeText={setReceiverEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                placeholder="Recipient's Email"
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-              />
-              <TextInput
-                value={message}
-                onChangeText={setMessage}
-                placeholder="Write your message (min 10 characters)"
-                className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-              />
+              <View style={ui.inputRow}>
+                <Ionicons name="person-circle-outline" size={18} color="#64748b" />
+                <TextInput
+                  value={receiverName}
+                  onChangeText={setReceiverName}
+                  placeholder="Recipient's Name"
+                  placeholderTextColor="#94a3b8"
+                  style={ui.input}
+                />
+              </View>
+              <View style={ui.inputRow}>
+                <Ionicons name="mail-open-outline" size={18} color="#64748b" />
+                <TextInput
+                  value={receiverEmail}
+                  onChangeText={setReceiverEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  placeholder="Recipient's Email"
+                  placeholderTextColor="#94a3b8"
+                  style={ui.input}
+                />
+              </View>
+              <View style={ui.messageBox}>
+                <View className="flex-row items-center" style={{ gap: 8 }}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={18} color="#64748b" />
+                  <Text style={ui.messageTitle}>Personal Message</Text>
+                </View>
+                <TextInput
+                  value={message}
+                  onChangeText={setMessage}
+                  placeholder="Write a personal message (min 10 characters)"
+                  placeholderTextColor="#94a3b8"
+                  style={ui.messageInput}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+                <Text style={ui.helpText}>{message.length}/500</Text>
+              </View>
             </View>
           </View>
 
-          <View className="flex-row" style={{ gap: 12, paddingBottom: 20 }}>
-            <Pressable
-              onPress={() => addToBag('cart')}
-              disabled={!canSubmit}
-              className={canSubmit ? 'flex-1 rounded-2xl bg-black py-4 items-center' : 'flex-1 rounded-2xl bg-zinc-300 py-4 items-center'}
-              hitSlop={10}
-            >
-              <Text className={canSubmit ? 'text-white font-extrabold' : 'text-zinc-700 font-extrabold'}>Add to Bag</Text>
-            </Pressable>
+          {/* Action Buttons */}
+          <View style={{ paddingBottom: 24, paddingTop: 8 }}>
+            {/* Buy Now — Gradient Primary CTA */}
             <Pressable
               onPress={() => addToBag('buy')}
               disabled={!canSubmit}
-              className={canSubmit ? 'flex-1 rounded-2xl py-4 items-center' : 'flex-1 rounded-2xl py-4 items-center bg-zinc-200'}
-              style={canSubmit ? { backgroundColor: '#C44B4B' } : undefined}
-              hitSlop={10}
+              style={{
+                width: '100%',
+                borderRadius: 16,
+                overflow: 'hidden',
+                shadowColor: '#C44B4B',
+                shadowOffset: { width: 0, height: 6 },
+                shadowOpacity: canSubmit ? 0.4 : 0,
+                shadowRadius: 16,
+                elevation: canSubmit ? 8 : 0,
+                marginBottom: 12,
+              }}
+              android_ripple={canSubmit ? { color: '#ffffff25' } : undefined}
             >
-              <Text className={canSubmit ? 'text-white font-extrabold' : 'text-zinc-700 font-extrabold'}>Buy Now</Text>
+              <LinearGradient
+                colors={canSubmit ? ['#D4564E', '#C44B4B', '#A33A3A'] : ['#e5e7eb', '#d4d4d8']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ width: '100%', paddingVertical: 16, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' }}
+              >
+                <Ionicons name="flash" size={20} color={canSubmit ? '#fff' : '#9ca3af'} />
+                <Text style={{ color: canSubmit ? '#fff' : '#9ca3af', fontWeight: '800', fontSize: 15, letterSpacing: 0.5, marginLeft: 8 }}>
+                  Buy Now • ₹{Math.round(amount).toLocaleString('en-IN')}
+                </Text>
+              </LinearGradient>
+            </Pressable>
+
+            {/* Add to Bag — Gradient Border Secondary CTA */}
+            <Pressable
+              onPress={() => addToBag('cart')}
+              disabled={!canSubmit}
+              style={{
+                width: '100%',
+                borderRadius: 16,
+                overflow: 'hidden',
+              }}
+              android_ripple={canSubmit ? { color: '#C44B4B15' } : undefined}
+            >
+              <LinearGradient
+                colors={canSubmit ? ['#D4564E', '#C44B4B', '#A33A3A'] : ['#e5e7eb', '#d4d4d8']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ width: '100%', padding: canSubmit ? 2 : 1, borderRadius: 16 }}
+              >
+                <View style={{
+                  paddingVertical: 14,
+                  backgroundColor: canSubmit ? '#fff' : '#f9fafb',
+                  borderRadius: 14,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'row',
+                }}>
+                  <Ionicons name="bag-handle-outline" size={20} color={canSubmit ? '#C44B4B' : '#9ca3af'} />
+                  <Text style={{ color: canSubmit ? '#C44B4B' : '#9ca3af', fontWeight: '800', fontSize: 15, letterSpacing: 0.5, marginLeft: 8 }}>
+                    Add to Bag • ₹{Math.round(amount).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              </LinearGradient>
             </Pressable>
           </View>
         </View>
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }
+
+const ui = StyleSheet.create({
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e4e4e7',
+    backgroundColor: '#fff',
+    overflow: 'hidden',
+  },
+  pillWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  pill: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#f4f4f5',
+    borderWidth: 1,
+    borderColor: '#e4e4e7',
+  },
+  pillActive: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#C44B4B',
+    borderWidth: 1,
+    borderColor: '#C44B4B',
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  pillText: {
+    color: '#111827',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pillTextActive: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#fff',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 50,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  input: {
+    flex: 1,
+    paddingHorizontal: 10,
+    color: '#0f172a',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  messageBox: {
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+  },
+  messageTitle: {
+    color: '#334155',
+    fontWeight: '800',
+  },
+  messageInput: {
+    marginTop: 10,
+    color: '#0f172a',
+    fontSize: 14,
+    fontWeight: '600',
+    minHeight: 90,
+  },
+  helpText: {
+    marginTop: 10,
+    fontSize: 12,
+    color: '#64748b',
+    fontWeight: '600',
+  },
+});

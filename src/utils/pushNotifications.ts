@@ -6,6 +6,9 @@ import { apiRequest } from '../lib/api';
 // Configure notification behavior
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
+    // Newer expo-notifications types require banner/list flags
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldShowAlert: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
@@ -136,7 +139,10 @@ export async function scheduleLocalNotification(
         data: data || {},
         sound: true,
       },
-      trigger: { seconds },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds,
+      },
     });
     return id;
   } catch (error) {

@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, LayoutChangeEvent, Linking, Pressable, Share, TextInput } from 'react-native';
 import { ActivityIndicator, Alert, Image, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,10 +13,29 @@ import Gallery3DViewer, { Gallery3DThumbnail } from '../components/Gallery3DView
 import { ScrollView } from '../components/UniversalScrollView';
 import { apiRequest } from '../lib/api';
 import { isValidPincode, getDeliveryDays, checkPincodeAvailability } from '../lib/pincode';
-import { addToCart } from '../store/slices/cartSlice';
+import { addToCart, setCoupon, removeCoupon } from '../store/slices/cartSlice';
 import type { RootState } from '../store';
+import OffersPopup, { type AppliedCouponInfo } from '../components/OffersPopup';
 import SafeBottomBar from '../components/SafeBottomBar';
 import { getRecentlyAddedToCart, getRecentlyViewed, pushRecentlyAddedToCart, pushRecentlyViewed } from '../lib/recent';
+import { useResponsive } from '../hooks/useResponsive';
+type VariantOption = {
+  label: string;
+  sku?: string;
+  url?: string;
+  price?: number;
+  discountedPrice?: number | null;
+  stock?: number;
+  images?: string[];
+  isDefault?: boolean;
+};
+
+type VariantGroup = {
+  heading: string;
+  type?: 'link' | 'inline';
+  options: VariantOption[];
+};
+
 type Product = {
   id: number;
   _id?: string;
@@ -30,6 +48,7 @@ type Product = {
   price: number;
   discountedPrice?: number | null;
   stock?: number;
+  sku?: string;
   rating?: number;
   totalReviews?: number;
   faqs?: { question: string; answer: string }[];
@@ -38,6 +57,7 @@ type Product = {
   howToUseSteps?: { stepNumber: number; title: string; description: string }[];
   ingredients?: string;
   benefits?: string;
+  variants?: VariantGroup[];
 };
 
 type Blog = {
@@ -95,28 +115,6 @@ function toAbsoluteUrl(url?: string | any): string | undefined {
   return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-const GOLD_GRADIENT_COLORS = [
-  '#E0C294',
-  '#E2C599',
-  '#E6CFA7',
-  '#EDE0BF',
-  '#F7F9E0',
-  '#F2EED2',
-  '#E1CD9F',
-  '#DAC18D',
-  '#DBC391',
-  '#DDC695',
-  '#EBDFBA',
-  '#F4EFD2',
-  '#F8F7DD',
-  '#EEE4C2',
-  '#E7D6AE',
-  '#E1CB9E',
-  '#DDC494',
-  '#DBC08F',
-  '#DABF8D',
-] as const;
-
 function formatINR(amount?: number | null): string {
   if (amount === undefined || amount === null) return '';
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
@@ -130,7 +128,7 @@ function clampRating(r?: number): number {
 function BlogCard({ blog, onPress }: { blog: Blog; onPress: () => void }) {
   const img = toAbsoluteUrl(blog.imageUrl);
   return (
-    <Pressable onPress={onPress} className="mr-4 w-72" hitSlop={10}>
+    <Pressable onPress={onPress} className="mr-4 w-72" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
       <View className="rounded-2xl overflow-hidden border border-zinc-200 bg-white">
         <View className="bg-zinc-100">
           {img ? (
@@ -157,7 +155,7 @@ function MiniProductCard({ p, onPress }: { p: MiniProduct; onPress: () => void }
   const img = toAbsoluteUrl(p.imageUrl || p.images?.[0]);
   const priceText = formatINR(p.discountedPrice ?? p.price);
   return (
-    <Pressable onPress={onPress} className="mr-4 w-48" hitSlop={10}>
+    <Pressable onPress={onPress} className="mr-4 w-48" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
       <View className="rounded-2xl overflow-hidden border border-zinc-200 bg-white">
         <View className="bg-zinc-100">
           {img ? (
@@ -202,6 +200,7 @@ export default function ProductDetailsScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute();
   const { idOrSlug } = (route.params || {}) as RouteParams;
+  const { isTablet, contentWidth } = useResponsive();
 
   // Debug log for navigation params
   useEffect(() => {
@@ -231,6 +230,12 @@ export default function ProductDetailsScreen() {
   const [couponsLoading, setCouponsLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [is3dGalleryOpen, setIs3dGalleryOpen] = useState(false);
+  const [selectedInlineVariants, setSelectedInlineVariants] = useState<Record<number, number>>({});
+
+  // Reset variant selection when product changes
+  useEffect(() => {
+    setSelectedInlineVariants({});
+  }, [idOrSlug]);
 
   const [addingToCart, setAddingToCart] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
@@ -396,14 +401,114 @@ export default function ProductDetailsScreen() {
     enabled: recentViewedKeys.length > 0,
   });
 
+  // Compute active inline selection based on selected state and defaults
+  const activeInlineSelection = useMemo(() => {
+    if (!product?.variants) return null;
+    const groups = product?.variants;
+    if (!Array.isArray(groups) || groups.length === 0) return null;
+
+    const selectedByGroup: Record<number, { option: VariantOption; index: number }> = {};
+    for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
+      const group = groups[groupIndex];
+      if (!group || group.type !== 'inline' || !Array.isArray(group.options)) continue;
+      const explicitIndex = selectedInlineVariants[groupIndex];
+      const defaultIndex = group.options.findIndex((o) => o?.isDefault);
+      const resolvedIndex = typeof explicitIndex === 'number'
+        ? explicitIndex
+        : (defaultIndex >= 0 ? defaultIndex : 0);
+      selectedByGroup[groupIndex] = {
+        option: group.options[resolvedIndex],
+        index: resolvedIndex,
+      };
+    }
+    return selectedByGroup;
+  }, [product?.variants, selectedInlineVariants]);
+
+  // Display price based on active variant
+  const displayPrice = useMemo(() => {
+    if (!product) return { price: 0, discountedPrice: null as number | null };
+    const base = { price: Number(product?.price || 0), discountedPrice: product?.discountedPrice ?? null };
+    if (!activeInlineSelection) return base;
+
+    const groups = product?.variants || [];
+    for (const [groupIndexStr, sel] of Object.entries(activeInlineSelection)) {
+      const groupIndex = Number(groupIndexStr);
+      const group = groups[groupIndex];
+      if (!group || group.type !== 'inline') continue;
+      const opt = sel?.option;
+      if (!opt) continue;
+      if (typeof opt.price === 'number') {
+        return {
+          price: opt.price,
+          discountedPrice: typeof opt.discountedPrice === 'number' ? opt.discountedPrice : null,
+        };
+      }
+    }
+    return base;
+  }, [product, activeInlineSelection]);
+
+  // Display stock based on active variant
+  const displayStock = useMemo(() => {
+    if (!product) return 0;
+    const baseStock = Number(product?.stock || 0);
+    if (!activeInlineSelection) return baseStock;
+
+    const groups = product?.variants || [];
+    for (const [groupIndexStr, sel] of Object.entries(activeInlineSelection)) {
+      const groupIndex = Number(groupIndexStr);
+      const group = groups[groupIndex];
+      if (!group || group.type !== 'inline') continue;
+      const opt = sel?.option;
+      if (!opt) continue;
+      if (typeof opt.stock === 'number') return opt.stock;
+    }
+    return baseStock;
+  }, [product, activeInlineSelection]);
+
+  // Display SKU based on active variant
+  const displaySku = useMemo(() => {
+    if (!product) return '';
+    const baseSku = String(product?.sku || '');
+    if (!activeInlineSelection) return baseSku;
+
+    const groups = product?.variants || [];
+    for (const [groupIndexStr, sel] of Object.entries(activeInlineSelection)) {
+      const groupIndex = Number(groupIndexStr);
+      const group = groups[groupIndex];
+      if (!group || group.type !== 'inline') continue;
+      const opt = sel?.option;
+      if (!opt) continue;
+      if (typeof opt.sku === 'string' && opt.sku.trim()) return opt.sku.trim();
+    }
+    return baseSku;
+  }, [product, activeInlineSelection]);
+
+  // Display images based on active variant
+  const displayImages = useMemo(() => {
+    if (!product) return [] as string[];
+    const groups = product?.variants || [];
+    if (Array.isArray(groups) && activeInlineSelection) {
+      for (const [groupIndexStr, sel] of Object.entries(activeInlineSelection)) {
+        const groupIndex = Number(groupIndexStr);
+        const group = groups[groupIndex];
+        if (!group || group.type !== 'inline') continue;
+        const opt = sel?.option;
+        if (opt && Array.isArray(opt.images) && opt.images.length > 0) {
+          return opt.images;
+        }
+      }
+    }
+    return product?.images || [];
+  }, [product, activeInlineSelection]);
+
   const imageUrls = useMemo(() => {
     const raw: Array<string | undefined> = [];
-    if (Array.isArray(product?.images) && product.images.length > 0) {
-      raw.push(...product.images);
+    if (Array.isArray(displayImages) && displayImages.length > 0) {
+      raw.push(...displayImages);
     }
     // Only add imageUrl if it's different from the first image in the array
-    if (product?.imageUrl && !raw.includes(product.imageUrl)) {
-      raw.push(product.imageUrl);
+    if (product?.imageUrl && !raw.includes(product?.imageUrl)) {
+      raw.push(product?.imageUrl);
     }
 
     console.log('[ProductDetails] raw images:', raw);
@@ -423,15 +528,15 @@ export default function ProductDetailsScreen() {
       uniq.push(u);
     }
     return uniq;
-  }, [product]);
+  }, [displayImages, product?.imageUrl]);
 
   const mainImage = useMemo(() => {
-    // First try to get from imageUrls array, then fallback to product.imageUrl
+    // First try to get from imageUrls array, then fallback to product?.imageUrl
     const url = imageUrls.length > 0 ? imageUrls[0] : product?.imageUrl;
     const absoluteUrl = toAbsoluteUrl(url);
     console.log('[ProductDetails] mainImage url:', url, '-> absolute:', absoluteUrl);
     return absoluteUrl;
-  }, [product, imageUrls]);
+  }, [imageUrls, product?.imageUrl]);
 
   const [imageSliderWidth, setImageSliderWidth] = useState<number>(0);
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
@@ -505,12 +610,6 @@ export default function ProductDetailsScreen() {
     ];
   }, [product?.name, product?.shortDescription, product?.description, shareUrl]);
 
-  const bestOffers = [
-    { title: 'Free 3pc\nBestsellers', description: 'on orders above 799', code: 'GET3' },
-    { title: 'Free\nLipstick', description: 'on orders above 499', code: 'FREELIPSTICK' },
-    { title: 'Free 5pc\nBestsellers', description: 'on orders above 1499', code: 'GET5' },
-  ];
-
   // Fetch active coupons for popup
   const fetchCoupons = async () => {
     setCouponsLoading(true);
@@ -524,9 +623,34 @@ export default function ProductDetailsScreen() {
     }
   };
 
+  // Fetch coupons on mount so BEST OFFERS shows real data
+  useEffect(() => {
+    fetchCoupons();
+  }, []);
+
+  // Refetch coupons when screen regains focus (e.g. user navigates back)
+  useFocusEffect(
+    useCallback(() => {
+      fetchCoupons();
+    }, [])
+  );
+
   const openOffersPopup = () => {
     fetchCoupons();
     setOffersOpen(true);
+  };
+
+  const appliedCoupon = useSelector((s: RootState) => s.cart.appliedCoupon);
+  const cartTotal = useSelector((s: RootState) =>
+    (s.cart.items || []).reduce((sum, i) => sum + (i.qty || 0) * (i.price || 0), 0)
+  );
+
+  const handleApplyCoupon = (info: AppliedCouponInfo) => {
+    dispatch(setCoupon(info));
+  };
+
+  const handleRemoveCoupon = () => {
+    dispatch(removeCoupon());
   };
 
   const formatDiscount = (coupon: { type: string; value: string }) => {
@@ -542,34 +666,18 @@ export default function ProductDetailsScreen() {
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  if (isLoading) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white items-center justify-center">
-        <ActivityIndicator />
-      </SafeAreaView>
-    );
-  }
+  const isLoadingState = !!isLoading;
+  const isErrorState = !isLoadingState && (!product || error);
+  const hasContent = !isLoadingState && !isErrorState;
 
-  if (!product || error) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
-        <MobileHeader title="Product" showBack onBack={() => navigation.goBack()} />
-
-        <View className="px-6 pt-6">
-          <Text className="text-xl font-semibold text-zinc-900">Product not found</Text>
-          <Text className="text-zinc-600 mt-2">{String((error as any)?.message || '')}</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  const priceText = formatINR(product.discountedPrice ?? product.price);
-  const originalText = product.discountedPrice ? formatINR(product.price) : '';
-  const numericPrice = product.discountedPrice ?? product.price;
+  const numericPrice = hasContent ? (displayPrice.discountedPrice ?? displayPrice.price) : 0;
+  const baseNumericPrice = hasContent ? displayPrice.price : 0;
+  const priceText = hasContent ? formatINR(numericPrice * qty) : '';
+  const originalText = hasContent && displayPrice.discountedPrice ? formatINR(baseNumericPrice * qty) : '';
   const discountPct = (() => {
-    const discounted = product.discountedPrice;
+    const discounted = displayPrice.discountedPrice;
     if (discounted === null || discounted === undefined) return null;
-    const original = Number(product.price);
+    const original = Number(displayPrice.price);
     const current = Number(discounted);
     if (!Number.isFinite(original) || !Number.isFinite(current) || original <= 0) return null;
     if (current >= original) return null;
@@ -600,17 +708,23 @@ export default function ProductDetailsScreen() {
     }
 
     setAddingToCart(true);
-    dispatch(
-      addToCart({
-        id: cartKey,
-        name: product.name,
-        price: numericPrice,
-        originalPrice: product.price,
-        discountedPrice: product.discountedPrice ?? null,
-        imageUrl: mainImage,
-        qty,
-      })
-    );
+    const cartItem = {
+      id: cartKey,
+      name: product!.name,
+      price: numericPrice,
+      originalPrice: baseNumericPrice,
+      discountedPrice: displayPrice.discountedPrice ?? null,
+      imageUrl: mainImage || '',
+      sku: displaySku,
+      qty,
+      variantInfo: activeInlineSelection
+        ? Object.entries(activeInlineSelection).map(([groupIndex, sel]) => ({
+            groupIndex: Number(groupIndex),
+            label: sel.option.label,
+          }))
+        : undefined,
+    };
+    dispatch(addToCart(cartItem));
 
     pushRecentlyAddedToCart(cartKey, userId)
       .then((keys) => setRecentAddedKeys(keys))
@@ -620,7 +734,7 @@ export default function ProductDetailsScreen() {
     Toast.show({
       type: 'success',
       text1: 'Added to Bag',
-      text2: `${product.name} has been added to your cart.`,
+      text2: `${product?.name} has been added to your cart.`,
       position: 'bottom',
       visibilityTime: 3000,
       autoHide: true,
@@ -713,11 +827,28 @@ export default function ProductDetailsScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
+      {isLoadingState ? (
+        <React.Fragment>
+          <MobileHeader title="Product" showBack onBack={() => navigation.goBack()} />
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator />
+          </View>
+        </React.Fragment>
+      ) : isErrorState ? (
+        <React.Fragment>
+          <MobileHeader title="Product" showBack onBack={() => navigation.goBack()} />
+          <View className="px-6 pt-6">
+            <Text className="text-xl font-semibold text-zinc-900">Product not found</Text>
+            <Text className="text-zinc-600 mt-2">{String((error as any)?.message || '')}</Text>
+          </View>
+        </React.Fragment>
+      ) : (
+      <React.Fragment>
       <SlideOver open={reviewOpen} onClose={() => setReviewOpen(false)} width={360}>
         <View className="flex-1 bg-white">
           <View className="flex-row items-center justify-between p-4 border-b border-zinc-200">
-            <Pressable onPress={() => setReviewOpen(false)} hitSlop={10} className="w-9 h-9 items-center justify-center">
+            <Pressable onPress={() => setReviewOpen(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} className="w-9 h-9 items-center justify-center">
               <Ionicons name="arrow-back" size={20} color="#52525b" />
             </Pressable>
             <Text className="text-lg font-semibold text-zinc-900">Write a review</Text>
@@ -728,7 +859,7 @@ export default function ProductDetailsScreen() {
             <Text className="text-sm font-semibold text-zinc-900">Rating</Text>
             <View className="flex-row items-center mt-3">
               {[1, 2, 3, 4, 5].map((s) => (
-                <Pressable key={s} onPress={() => setReviewRating(s)} hitSlop={10} className="mr-2">
+                <Pressable key={s} onPress={() => setReviewRating(s)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} className="mr-2">
                   <Ionicons name={s <= reviewRating ? 'star' : 'star-outline'} size={22} color="#f59e0b" />
                 </Pressable>
               ))}
@@ -753,7 +884,7 @@ export default function ProductDetailsScreen() {
                   ? 'mt-6 bg-zinc-300 rounded-2xl py-4 items-center'
                   : 'mt-6 bg-teal-500 rounded-2xl py-4 items-center'
               }
-              hitSlop={10}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text className={reviewSubmitting || !reviewComment.trim() ? 'text-zinc-700 font-semibold' : 'text-white font-semibold'}>
                 {reviewSubmitting ? 'Submitting...' : 'Submit Review'}
@@ -764,9 +895,15 @@ export default function ProductDetailsScreen() {
       </View>
       </SlideOver>
 
-      <MobileHeader title={product.name} showBack onBack={() => navigation.goBack()} />
+      <MobileHeader title={product?.name} showBack onBack={() => navigation.goBack()} />
 
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 176 }}>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          paddingBottom: 176,
+          ...(isTablet ? { maxWidth: contentWidth, alignSelf: 'center', width: '100%' } : {}),
+        }}
+      >
         {/* 3D Gallery Thumbnail - appears first if enabled */}
         {(product as any)?.has3dGallery && (product as any)?.gallery3dImages?.length > 0 && (
           <View className="px-4 pt-4">
@@ -830,12 +967,12 @@ export default function ProductDetailsScreen() {
         </View>
 
         <View className="px-4 mt-5">
-          <Text className="text-2xl font-bold text-zinc-900">{product.name}</Text>
+          <Text className="text-2xl font-bold text-zinc-900">{product?.name}</Text>
 
           <View className="flex-row items-center mt-2">
-            <RatingStars rating={product.rating || 0} />
+            <RatingStars rating={product?.rating || 0} />
             <Text className="text-sm text-zinc-600 ml-2">
-              ({product.totalReviews || 0} reviews)
+              ({product?.totalReviews || 0} reviews)
             </Text>
           </View>
 
@@ -843,7 +980,7 @@ export default function ProductDetailsScreen() {
             <Text className="text-2xl font-extrabold text-zinc-900">{priceText}</Text>
             {originalText ? <Text className="text-sm text-zinc-500 ml-3 line-through mb-1">{originalText}</Text> : null}
             {discountPct !== null ? (
-              <View className="ml-3 mb-1 bg-black/80 rounded-full px-3 py-1">
+              <View className="ml-3 mb-1 rounded-full px-3 py-1" style={{ backgroundColor: 'rgba(173,49,50,0.9)' }}>
                 <Text className="text-white text-xs font-extrabold">{discountPct}% OFF</Text>
               </View>
             ) : null}
@@ -852,19 +989,84 @@ export default function ProductDetailsScreen() {
           <Text className="text-xs text-zinc-500 mt-1">(Included all taxes)</Text>
 
           <Text className="text-sm mt-2">
-            {product.stock === 0 ? (
+            {displayStock === 0 ? (
               <Text className="text-red-600 font-semibold">Out of Stock</Text>
             ) : (
               <Text className="text-green-700 font-semibold">In Stock</Text>
             )}
           </Text>
 
+          {displaySku ? (
+            <Text className="text-xs text-zinc-500 mt-1">SKU: {displaySku}</Text>
+          ) : null}
+
+          {/* Variant Selection */}
+          {product?.variants && product?.variants.length > 0 && (
+            <View className="mt-5">
+              {product?.variants.map((variant, groupIndex) => (
+                <View key={`${variant.heading}-${groupIndex}`} className="mb-4">
+                  <Text className="text-base font-semibold text-zinc-900 mb-2">
+                    {variant.heading}
+                  </Text>
+                  <View className="flex-row flex-wrap">
+                    {variant.options.map((option, optIndex) => {
+                      if (variant.type === 'inline') {
+                        const sel = activeInlineSelection?.[groupIndex];
+                        const isSelected = sel?.index === optIndex;
+                        const bgClass = isSelected ? 'bg-zinc-900' : 'bg-white';
+                        const textClass = isSelected ? 'text-white' : 'text-zinc-900';
+                        const borderClass = isSelected ? 'border-zinc-900' : 'border-zinc-300';
+                        return (
+                          <Pressable
+                            key={`${variant.heading}-${optIndex}`}
+                            onPress={() => {
+                              setSelectedInlineVariants(prev => ({ ...prev, [groupIndex]: optIndex }));
+                            }}
+                            className={`px-4 py-2 border rounded-lg ${bgClass} ${borderClass}`}
+                            hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
+                          >
+                            <Text className={`text-sm font-medium ${textClass}`}>
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      }
+
+                      // Link variant - navigate to different product
+                      const slugFromOption = option.url?.split('/').pop()?.replace('.html', '');
+                      const isSelected = idOrSlug === slugFromOption;
+                      const bgClass = isSelected ? 'bg-zinc-900' : 'bg-white';
+                      const textClass = isSelected ? 'text-white' : 'text-zinc-900';
+                      const borderClass = isSelected ? 'border-zinc-900' : 'border-zinc-300';
+                      return (
+                        <Pressable
+                          key={option.url}
+                          onPress={() => {
+                            if (slugFromOption && slugFromOption !== idOrSlug) {
+                              navigation.navigate('ProductDetails', { idOrSlug: slugFromOption });
+                            }
+                          }}
+                          className={`px-4 py-2 border rounded-lg ${bgClass} ${borderClass}`}
+                          hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
+                        >
+                          <Text className={`text-sm font-medium ${textClass}`}>
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
           <View className="mt-5 flex-row items-center justify-between">
             <Text className="text-sm font-semibold text-zinc-900">Quantity</Text>
             <View className="flex-row items-center">
               <Pressable
                 onPress={() => setQty((q) => Math.max(1, q - 1))}
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 className="w-10 h-10 rounded-xl border border-zinc-200 items-center justify-center bg-white"
               >
                 <Ionicons name="remove" size={18} color="#111" />
@@ -883,7 +1085,7 @@ export default function ProductDetailsScreen() {
                     return next;
                   })
                 }
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 className="w-10 h-10 rounded-xl border border-zinc-200 items-center justify-center bg-white"
               >
                 <Ionicons name="add" size={18} color="#111" />
@@ -897,7 +1099,7 @@ export default function ProductDetailsScreen() {
         </View>
 
         <View className="mt-5 px-4">
-          <View className="flex-row items-center gap-5">
+          <View className="flex-row items-center">
             {shareLinks.map((l) => (
               <Pressable
                 key={l.name}
@@ -905,7 +1107,8 @@ export default function ProductDetailsScreen() {
                   if (!l.url) return;
                   Linking.openURL(l.url);
                 }}
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                className="mr-5"
               >
                 <Ionicons name={l.icon} size={20} color="#111" />
               </Pressable>
@@ -916,7 +1119,7 @@ export default function ProductDetailsScreen() {
                 if (!shareUrl) return;
                 Share.share({ message: shareUrl });
               }}
-              hitSlop={10}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               className="flex-row items-center"
             >
               <Ionicons name="share-social-outline" size={18} color="#111" />
@@ -930,49 +1133,73 @@ export default function ProductDetailsScreen() {
             <Text className="text-base font-extrabold text-zinc-900" style={{ letterSpacing: 1 }}>
               BEST OFFERS
             </Text>
-            <Pressable onPress={openOffersPopup} hitSlop={10}>
-              <Text className="text-sm font-semibold text-primary">View All</Text>
+            <Pressable onPress={openOffersPopup} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Text className="text-sm font-semibold text-rose-700">View All</Text>
             </Pressable>
           </View>
 
           <View className="mt-4">
-            <FlatList
-              data={bestOffers}
-              keyExtractor={(o) => o.code}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 16 }}
-              renderItem={({ item }) => (
-                <View className="mr-4 w-80 rounded-2xl overflow-hidden border border-zinc-200 bg-white">
-                  <View className="flex-row">
-                    <View className="flex-1 p-4">
-                      <Text className="text-lg font-extrabold text-zinc-900" style={{ lineHeight: 22 }}>
-                        {item.title}
-                      </Text>
-                      <Text className="text-sm text-zinc-600 mt-2">{item.description}</Text>
-                      <Text className="text-xs text-zinc-700 mt-3">
-                        Use Code: <Text className="font-extrabold">{item.code}</Text>
-                      </Text>
-                    </View>
-                    <View className="w-20 border-l border-zinc-200 items-center justify-center">
-                      <Text className="text-[10px] text-zinc-500 font-semibold" style={{ letterSpacing: 1 }}>
-                        COPY
-                      </Text>
-                      <Pressable onPress={() => onCopyOfferCode(item.code)} hitSlop={10} className="mt-2">
-                        <Ionicons name="copy-outline" size={18} color="#111" />
-                      </Pressable>
+            {couponsLoading ? (
+              <View className="px-4">
+                <View className="flex-row">
+                  <View className="mr-4 w-80 h-28 rounded-2xl bg-zinc-100 border border-zinc-200" />
+                  <View className="mr-4 w-80 h-28 rounded-2xl bg-zinc-100 border border-zinc-200" />
+                </View>
+              </View>
+            ) : coupons.length === 0 ? (
+              <View className="mx-4 rounded-2xl bg-zinc-50 border border-zinc-200 p-6 items-center">
+                <Text className="text-sm text-zinc-500">No coupons available right now</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={coupons}
+                keyExtractor={(o) => String(o.id)}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 16 }}
+                renderItem={({ item }) => (
+                  <View className="mr-4 w-80 rounded-2xl overflow-hidden border border-zinc-200 bg-white">
+                    <View className="flex-row">
+                      <View className="flex-1 p-4">
+                        <View className="flex-row items-center mb-1">
+                          <Ionicons name="ticket" size={16} color="#ad3132" />
+                          <View className="ml-2 bg-rose-100 px-2 py-0.5 rounded">
+                            <Text className="text-[10px] text-rose-700 font-extrabold">{formatDiscount(item)}</Text>
+                          </View>
+                        </View>
+                        <Text className="text-base font-extrabold text-zinc-900" style={{ lineHeight: 22 }}>
+                          {item.name}
+                        </Text>
+                        {item.description ? (
+                          <Text className="text-sm text-zinc-600 mt-1.5">{item.description}</Text>
+                        ) : null}
+                        <Text className="text-xs text-zinc-700 mt-2">
+                          Use Code: <Text className="font-extrabold">{item.code}</Text>
+                        </Text>
+                        {item.minOrderValue && item.minOrderValue > 0 ? (
+                          <Text className="text-[11px] text-zinc-500 mt-1">Min. order: ₹{item.minOrderValue}</Text>
+                        ) : null}
+                      </View>
+                      <View className="w-20 border-l border-zinc-200 items-center justify-center">
+                        <Text className="text-[10px] text-zinc-500 font-semibold" style={{ letterSpacing: 1 }}>
+                          COPY
+                        </Text>
+                        <Pressable onPress={() => onCopyOfferCode(item.code)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} className="mt-2">
+                          <Ionicons name="copy-outline" size={18} color="#111" />
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
-                </View>
-              )}
-            />
+                )}
+              />
+            )}
           </View>
         </View>
 
         <View className="mt-5 px-4">
           <Text className="text-base font-semibold text-zinc-900">Product Details</Text>
           <Text className="text-zinc-600 mt-2 leading-6">
-            {product.shortDescription || product.description || 'No description available.'}
+            {product?.shortDescription || product?.description || 'No description available.'}
           </Text>
 
           {imageUrls.length > 0 ? (
@@ -1066,12 +1293,12 @@ export default function ProductDetailsScreen() {
           </View>
         </View>
 
-        {product.structuredIngredients && product.structuredIngredients.length > 0 ? (
+        {product?.structuredIngredients && product?.structuredIngredients.length > 0 ? (
           <View className="mt-5 px-4">
             <View className="bg-zinc-50 rounded-2xl px-4 py-5">
               <Text className="text-lg font-semibold text-zinc-900 text-center">Ingredients</Text>
               <View className="mt-5">
-                {product.structuredIngredients.slice(0, 12).map((ing, idx) => (
+                {product?.structuredIngredients.slice(0, 12).map((ing, idx) => (
                   <View key={`${ing.name}-${idx}`} className="flex-row items-center mb-4">
                     <View className="w-12 h-12 rounded-full bg-white border border-zinc-200 overflow-hidden items-center justify-center">
                       {ing.imageUrl ? (
@@ -1097,7 +1324,7 @@ export default function ProductDetailsScreen() {
           </View>
         ) : null}
 
-        {product.howToUse || (product.howToUseSteps && product.howToUseSteps.length > 0) ? (
+        {product?.howToUse || (product?.howToUseSteps && product?.howToUseSteps.length > 0) ? (
           <View className="mt-5 px-4">
             <View className="border border-zinc-200 rounded-2xl px-4 py-5 bg-white">
               <Text className="text-2xl font-extrabold text-center">
@@ -1105,13 +1332,13 @@ export default function ProductDetailsScreen() {
                 <Text className="text-zinc-900">USE</Text>
               </Text>
 
-              {product.howToUse ? (
-                <Text className="text-sm text-zinc-700 mt-4 leading-6">{product.howToUse}</Text>
+              {product?.howToUse ? (
+                <Text className="text-sm text-zinc-700 mt-4 leading-6">{product?.howToUse}</Text>
               ) : null}
 
-              {product.howToUseSteps && product.howToUseSteps.length > 0 ? (
+              {product?.howToUseSteps && product?.howToUseSteps.length > 0 ? (
                 <View className="mt-4">
-                  {[...product.howToUseSteps]
+                  {[...product?.howToUseSteps]
                     .sort((a, b) => (a.stepNumber || 0) - (b.stepNumber || 0))
                     .slice(0, 8)
                     .map((s, idx) => (
@@ -1129,12 +1356,12 @@ export default function ProductDetailsScreen() {
           </View>
         ) : null}
 
-        {product.faqs && product.faqs.length > 0 ? (
+        {product?.faqs && product?.faqs.length > 0 ? (
           <View className="mt-8 px-4">
             <View className="border border-zinc-200 rounded-2xl px-4 py-5 bg-white">
               <Text className="text-xl font-semibold text-zinc-900 text-center">Frequently Asked Questions</Text>
               <View className="mt-4">
-                {product.faqs.slice(0, 12).map((f, idx) => {
+                {product?.faqs.slice(0, 12).map((f, idx) => {
                   const open = openFaqIndex === idx;
                   return (
                     <View key={`${f.question}-${idx}`} className="border-t border-zinc-100">
@@ -1162,7 +1389,7 @@ export default function ProductDetailsScreen() {
           </View>
           <Text className="text-sm text-zinc-500 mt-1">Based on {reviews.length} reviews</Text>
 
-          <View className="mt-4 gap-2">
+          <View className="mt-4">
             {[5, 4, 3, 2, 1].map((star) => {
               const count = ratingCounts[star] || 0;
               const pct = reviews.length > 0 ? (count / reviews.length) * 100 : 0;
@@ -1187,13 +1414,13 @@ export default function ProductDetailsScreen() {
               setReviewOpen(true);
             }}
             className="mt-6 bg-teal-500 rounded-xl py-3 items-center"
-            hitSlop={10}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Text className="text-white font-semibold">Write a review</Text>
           </Pressable>
 
           {reviews.length > 0 ? (
-            <View className="mt-8 gap-6">
+            <View className="mt-8">
               {reviews.slice(0, 8).map((r, idx) => (
                 <View key={String(r.id || r._id || idx)} className="border-t border-zinc-200 pt-6">
                   <View className="flex-row items-start">
@@ -1282,7 +1509,7 @@ export default function ProductDetailsScreen() {
 
           <View className="px-4 flex-row items-center justify-between">
             <Text className="text-2xl font-semibold text-zinc-900">You May Also Like</Text>
-            <Pressable onPress={() => navigation.navigate('CategoryProducts', { slug: 'bestsellers' })} hitSlop={10}>
+            <Pressable onPress={() => navigation.navigate('CategoryProducts', { slug: 'bestsellers' })} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Text className="text-sm font-semibold text-zinc-600">VIEW ALL</Text>
             </Pressable>
           </View>
@@ -1308,7 +1535,7 @@ export default function ProductDetailsScreen() {
         <View className="mt-10">
           <View className="px-4 flex-row items-center justify-between">
             <Text className="text-2xl font-semibold text-zinc-900">Kama Blog</Text>
-            <Pressable onPress={() => navigation.navigate('Main', { screen: 'Blogs' })} hitSlop={10}>
+            <Pressable onPress={() => navigation.navigate('Main', { screen: 'Blogs' })} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Text className="text-sm font-semibold text-zinc-600">Explore All Blogs</Text>
             </Pressable>
           </View>
@@ -1325,59 +1552,81 @@ export default function ProductDetailsScreen() {
         </View>
       </ScrollView>
 
-      <SafeBottomBar absolute className="border-t border-zinc-100 bg-white px-4 py-3">
-        <View className="flex-row items-center mb-3">
+      <OffersPopup
+        open={offersOpen}
+        onClose={() => setOffersOpen(false)}
+        cartTotal={cartTotal}
+        appliedCoupon={appliedCoupon}
+        onApplyCoupon={handleApplyCoupon}
+        onRemoveCoupon={handleRemoveCoupon}
+      />
+
+      <SafeBottomBar absolute className="border-t border-zinc-100 bg-white px-5 py-4">
+        <View className="flex-row items-center mb-4">
           <View className="flex-1">
             <Text className="text-xs text-zinc-500">Total</Text>
             {discountPct !== null ? (
               <View className="flex-row items-center flex-wrap">
-                <View className="bg-black/80 rounded-full px-2 py-1 mr-2 mt-1">
+                <View className="rounded-full px-2 py-1 mr-2 mt-1" style={{ backgroundColor: 'rgba(173,49,50,0.9)' }}>
                   <Text className="text-white text-[10px] font-extrabold">{discountPct}% OFF</Text>
                 </View>
                 <Text className="text-lg font-extrabold text-zinc-900">{formatINR(numericPrice * qty)}</Text>
-                <Text className="text-sm text-zinc-500 line-through ml-2 mt-1">{formatINR(product.price * qty)}</Text>
+                <Text className="text-sm text-zinc-500 line-through ml-2 mt-1">{formatINR(baseNumericPrice * qty)}</Text>
               </View>
             ) : (
               <Text className="text-lg font-extrabold text-zinc-900">{formatINR(numericPrice * qty)}</Text>
             )}
           </View>
-          {product.stock === 0 ? (
+          {displayStock === 0 ? (
             <View className="px-4 py-3 rounded-xl bg-zinc-300">
               <Text className="text-zinc-700 font-semibold">Out of stock</Text>
             </View>
           ) : null}
         </View>
 
-        {product.stock === 0 ? null : (
-          <View className="flex-row items-center gap-3">
-            <Pressable onPress={onAddToCart} disabled={addingToCart} className="flex-1" hitSlop={10}>
-              <LinearGradient
-                colors={GOLD_GRADIENT_COLORS}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{
-                  borderRadius: 12,
-                  paddingVertical: 16,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {addingToCart ? (
-                  <ActivityIndicator color="#000" />
-                ) : (
-                  <View className="flex-row items-center">
-                    <Ionicons name="cart-outline" size={18} color="#000" />
-                    <Text className="text-black font-semibold uppercase ml-2">{addedToCart ? 'Added' : 'Add To Cart'}</Text>
-                  </View>
-                )}
-              </LinearGradient>
+        {displayStock === 0 ? null : (
+          <View className="flex-row items-center" style={{ gap: 12 }}>
+            <Pressable
+              onPress={onAddToCart}
+              disabled={addingToCart}
+              className="flex-1 rounded-2xl py-4 items-center justify-center flex-row overflow-hidden"
+              style={{
+                backgroundColor: addingToCart ? '#d1d5db' : '#ffffff',
+                borderWidth: 2,
+                borderColor: addingToCart ? '#d1d5db' : '#ad3132',
+                shadowColor: addingToCart ? 'transparent' : '#ad3132',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: addingToCart ? 0 : 0.15,
+                shadowRadius: 8,
+                elevation: addingToCart ? 0 : 2,
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              {addingToCart ? (
+                <ActivityIndicator color="#ad3132" />
+              ) : (
+                <View className="flex-row items-center">
+                  <Ionicons name="cart-outline" size={18} color="#ad3132" />
+                  <Text className="font-extrabold uppercase ml-2" style={{ color: '#ad3132' }}>
+                    {addedToCart ? 'Added' : 'Add To Cart'}
+                  </Text>
+                </View>
+              )}
             </Pressable>
             <Pressable
               onPress={onBuyNow}
-              className="flex-1 bg-black rounded-xl py-4 items-center"
-              hitSlop={10}
+              className="flex-1 rounded-2xl py-4 items-center justify-center overflow-hidden"
+              style={{
+                backgroundColor: '#ad3132',
+                shadowColor: '#ad3132',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.25,
+                shadowRadius: 12,
+                elevation: 6,
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text className="text-white font-semibold uppercase">Buy Now</Text>
+              <Text className="text-white font-extrabold uppercase">Buy Now</Text>
             </Pressable>
           </View>
         )}
@@ -1401,6 +1650,8 @@ export default function ProductDetailsScreen() {
         />
       )}
 
+      </React.Fragment>
+      )}
     </SafeAreaView>
   );
 }

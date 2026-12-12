@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { apiRequest } from '../lib/api';
 import MobileHeader from '../components/MobileHeader';
+import GreenBoxBlogSlider from '../components/GreenBoxBlogSlider';
 
 type Category = {
   id?: string;
@@ -106,6 +107,12 @@ export default function CategoryProductsScreen() {
                 <Text className="text-sm text-zinc-500 mt-1">{slug}</Text>
               )}
             </View>
+          </View>
+        }
+        ListFooterComponent={
+          <View>
+            <GreenBoxBlogSlider />
+            <View style={{ height: 24 }} />
           </View>
         }
         columnWrapperStyle={{ gap: 12, paddingHorizontal: 16 }}

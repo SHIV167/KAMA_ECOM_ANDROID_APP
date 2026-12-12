@@ -7,6 +7,7 @@ import { WebView } from 'react-native-webview';
 import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
 import { clearCart } from '../store/slices/cartSlice';
+import { trackCheckout } from '../lib/crashlyticsHelper';
 
 type RouteParams = {
   keyId: string;
@@ -72,7 +73,8 @@ export default function RazorpayPaymentScreen() {
           wallet: ${safePreferredMethod ? 'false' : 'true'},
           emi: false,
           paylater: false
-        }
+        },
+        theme: { color: '#ad3132' }
       };
 
       try {
@@ -116,6 +118,7 @@ export default function RazorpayPaymentScreen() {
     }
 
     if (msg.type === 'failed' || msg.type === 'error') {
+      trackCheckout.paymentFailed(msg.payload, preferredPaymentMethod || 'razorpay', amount ? amount / 100 : undefined);
       Alert.alert('Payment failed', msg?.payload?.description || msg?.payload?.message || 'Payment failed');
       navigation.goBack();
       return;
@@ -153,6 +156,11 @@ export default function RazorpayPaymentScreen() {
         throw new Error('Order created but ID not received. Please check your orders.');
       }
       
+      const amountInRupees = amount / 100;
+
+      trackCheckout.paymentSuccess(String(createdOrderId), amountInRupees);
+      trackCheckout.orderPlaced(String(createdOrderId), 1);
+      
       console.log('[RazorpayPayment] Order created successfully with ID:', createdOrderId);
       // Navigate first, then clear cart (prevents totals/UI flipping to 0 before transition)
       navigation.reset({
@@ -164,6 +172,7 @@ export default function RazorpayPaymentScreen() {
         dispatch(clearCart());
       }, 800);
     } catch (err) {
+      trackCheckout.checkoutError('razorpayOrderCreation', err);
       Alert.alert('Order failed', err instanceof Error ? err.message : 'Something went wrong');
       navigation.goBack();
     } finally {
@@ -172,7 +181,7 @@ export default function RazorpayPaymentScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
       <MobileHeader title="Payment" showBack onBack={() => navigation.goBack()} />
 
       <View className="flex-1">

@@ -114,7 +114,7 @@ function ToastNotification({ visible, notification, onDismiss, onPress }: Notifi
               : notification.message}
           </Text>
         </View>
-        <Pressable onPress={onDismiss} hitSlop={10}>
+        <Pressable onPress={onDismiss} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="close" size={20} color={style.text} />
         </Pressable>
       </Pressable>

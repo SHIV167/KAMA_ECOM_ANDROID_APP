@@ -19,6 +19,7 @@ import CategoryProductsScreen from '../screens/CategoryProductsScreen';
 import CollectionProductsScreen from '../screens/CollectionProductsScreen';
 import ProductDetailsScreen from '../screens/ProductDetailsScreen';
 import BlogDetailsScreen from '../screens/BlogDetailsScreen';
+import BlogsScreen from '../screens/BlogsScreen';
 import SearchScreen from '../screens/SearchScreen';
 import CheckoutScreen from '../screens/CheckoutScreen';
 import RazorpayPaymentScreen from '../screens/RazorpayPaymentScreen';
@@ -32,6 +33,11 @@ import StoreLocatorScreen from '../screens/StoreLocatorScreen';
 import OrderDetailsScreen from '../screens/OrderDetailsScreen';
 import TrackOrderScreen from '../screens/TrackOrderScreen';
 import BookAppointmentScreen from '../screens/BookAppointmentScreen';
+import EGiftCardsScreen from '../screens/EGiftCardsScreen';
+import GiftCardCheckoutScreen from '../screens/GiftCardCheckoutScreen';
+import GiftCardRazorpayPaymentScreen from '../screens/GiftCardRazorpayPaymentScreen';
+import GiftCardThankYouScreen from '../screens/GiftCardThankYouScreen';
+import LiveChatScreen from '../screens/LiveChatScreen';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -43,6 +49,8 @@ export type RootStackParamList = {
   Contact: undefined;
   Careers: undefined;
   StoreLocator: undefined;
+  Blogs: undefined;
+  LiveChat: undefined;
   CategoryProducts: { slug: string };
   CollectionProducts: { slug: string };
   ProductDetails: { idOrSlug: string };
@@ -57,6 +65,17 @@ export type RootStackParamList = {
     currency: string;
     pendingOrderPayload: any;
   };
+  EGiftCards: undefined;
+  GiftCardCheckout: undefined;
+  GiftCardRazorpayPayment: {
+    keyId: string;
+    orderId: string;
+    amount: number;
+    currency: string;
+    preferredPaymentMethod?: 'upi' | 'card' | 'prepaid';
+    dbOrderId?: string;
+  };
+  GiftCardThankYou: { id: string };
   ThankYou: { orderId: string };
   OrderDetails: { orderId: string };
   TrackOrder: { orderId: string };
@@ -272,12 +291,6 @@ export default function RootNavigator() {
     };
   }, [initialUrl, navigation]);
 
-  const blackHeaderOptions = {
-    headerStyle: { backgroundColor: '#ad3132' },
-    headerTintColor: '#ffffff',
-    headerTitleStyle: { color: '#ffffff' },
-  } as const;
-
   useEffect(() => {
     dispatch(fetchCurrentUser())
       .unwrap()
@@ -320,22 +333,20 @@ export default function RootNavigator() {
             <Stack.Screen name="Contact" component={ContactScreen} />
             <Stack.Screen name="Careers" component={CareersScreen} />
             <Stack.Screen name="StoreLocator" component={StoreLocatorScreen} />
-            <Stack.Screen 
-              name="CategoryProducts" 
-              component={CategoryProductsScreen} 
-              options={{ headerShown: true, ...blackHeaderOptions }}
-            />
-            <Stack.Screen 
-              name="CollectionProducts" 
-              component={CollectionProductsScreen} 
-              options={{ headerShown: true, ...blackHeaderOptions }}
-            />
+            <Stack.Screen name="Blogs" component={BlogsScreen} />
+            <Stack.Screen name="LiveChat" component={LiveChatScreen} />
+            <Stack.Screen name="CategoryProducts" component={CategoryProductsScreen} options={{ headerShown: true }} />
+            <Stack.Screen name="CollectionProducts" component={CollectionProductsScreen} options={{ headerShown: true }} />
             <Stack.Screen name="ProductDetails" component={ProductDetailsScreen} />
             <Stack.Screen name="BlogDetails" component={BlogDetailsScreen} />
             <Stack.Screen name="Search" component={SearchScreen} />
             <Stack.Screen name="Checkout" component={CheckoutScreen} />
             <Stack.Screen name="SpinWeb" component={SpinWebScreen} />
             <Stack.Screen name="RazorpayPayment" component={RazorpayPaymentScreen} />
+            <Stack.Screen name="EGiftCards" component={EGiftCardsScreen} />
+            <Stack.Screen name="GiftCardCheckout" component={GiftCardCheckoutScreen} />
+            <Stack.Screen name="GiftCardRazorpayPayment" component={GiftCardRazorpayPaymentScreen} />
+            <Stack.Screen name="GiftCardThankYou" component={GiftCardThankYouScreen} />
             <Stack.Screen name="ThankYou" component={ThankYouScreen} />
             <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
             <Stack.Screen name="TrackOrder" component={TrackOrderScreen} />
@@ -349,6 +360,8 @@ export default function RootNavigator() {
             <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
             <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
             <Stack.Screen name="FacebookAuth" component={FacebookAuthScreen} />
+            <Stack.Screen name="Blogs" component={BlogsScreen} />
+            <Stack.Screen name="LiveChat" component={LiveChatScreen} />
             <Stack.Screen name="Appointments" component={AppointmentsScreen} />
             <Stack.Screen name="BookAppointment" component={BookAppointmentScreen} />
             <Stack.Screen name="NotFound" component={NotFoundScreen} />

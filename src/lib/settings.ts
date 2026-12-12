@@ -1,4 +1,4 @@
-import { apiRequest } from './api';
+import { ApiError, apiRequest } from './api';
 
 export interface AppSettings {
   // Google Suite
@@ -80,7 +80,11 @@ export async function fetchSettings(): Promise<AppSettings> {
       cachedSettings = settings;
       return settings;
     } catch (error) {
-      console.error('[Settings] Failed to fetch settings:', error);
+      const msg = error instanceof Error ? error.message : String(error);
+      const status = error instanceof ApiError ? error.status : undefined;
+      if (status !== 401 && status !== 403 && !/not authenticated/i.test(msg)) {
+        console.error('[Settings] Failed to fetch settings:', error);
+      }
       // Return empty settings object on error
       return {};
     } finally {

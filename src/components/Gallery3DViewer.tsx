@@ -441,7 +441,7 @@ export default function Gallery3DViewer({
               <Pressable
                 onPress={onClose}
                 className="w-10 h-10 rounded-full bg-white/10 items-center justify-center"
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="close" size={20} color="#fff" />
               </Pressable>
@@ -472,7 +472,7 @@ export default function Gallery3DViewer({
               <Pressable
                 onPress={handlePrevious}
                 className="w-12 h-12 rounded-full bg-white/10 items-center justify-center"
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="chevron-back" size={24} color="#fff" />
               </Pressable>
@@ -489,7 +489,7 @@ export default function Gallery3DViewer({
               <Pressable
                 onPress={handleNext}
                 className="w-12 h-12 rounded-full bg-white/10 items-center justify-center"
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="chevron-forward" size={24} color="#fff" />
               </Pressable>
@@ -518,7 +518,7 @@ export default function Gallery3DViewer({
               <Pressable
                 onPress={() => setIsPlaying(!isPlaying)}
                 className={`w-12 h-12 rounded-full items-center justify-center ${isPlaying ? 'bg-emerald-500' : 'bg-white/10'}`}
-                hitSlop={10}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons
                   name={isPlaying ? 'pause' : 'play'}
@@ -543,7 +543,7 @@ export default function Gallery3DViewer({
                       index === currentIndex ? 'border-emerald-500' : 'border-transparent'
                     }`}
                     style={{ width: 56, height: 56 }}
-                    hitSlop={5}
+                    hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
                   >
                     <Image
                       source={{ uri: img.thumbnail || img.url }}
@@ -578,7 +578,7 @@ export function Gallery3DThumbnail({
       onPress={onPress}
       className="mr-3 rounded-xl overflow-hidden border-2 border-dashed border-emerald-500/50"
       style={{ width: 72, height: 72 }}
-      hitSlop={5}
+      hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
     >
       {/* Stacked images effect */}
       <View className="flex-1 bg-gradient-to-br from-emerald-100 to-emerald-50 items-center justify-center">

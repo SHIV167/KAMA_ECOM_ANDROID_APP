@@ -15,7 +15,7 @@ export class ApiError extends Error {
   }
 }
 
-function getBaseUrl(): string {
+export function getBaseUrl(): string {
   const envBase = process.env.EXPO_PUBLIC_API_URL;
   const extraBase =
     (Constants.expoConfig as any)?.extra?.EXPO_PUBLIC_API_URL ||
@@ -39,7 +39,7 @@ export async function apiRequest<T>(
   method: ApiMethod,
   path: string,
   body?: unknown,
-  options?: { returnToken?: boolean; auth?: boolean }
+  options?: { returnToken?: boolean; auth?: boolean; signal?: AbortSignal }
 ): Promise<T> {
   const baseUrl = getBaseUrl();
   const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
@@ -68,6 +68,7 @@ export async function apiRequest<T>(
     headers,
     credentials: 'omit',
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: options?.signal,
   });
 
   const text = await res.text();

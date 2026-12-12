@@ -12,6 +12,7 @@ import {
   ActivityIndicator as RNActivityIndicator,
   Modal as RNModal,
   StyleSheet,
+  StyleProp,
   ViewStyle,
   TextStyle,
   ImageStyle,
@@ -31,7 +32,7 @@ type ActivityIndicatorProps = React.ComponentProps<typeof RNActivityIndicator> &
 type ModalProps = React.ComponentProps<typeof RNModal> & ClassNameProp;
 
 // Helper to convert className to style
-function getStyleFromClassName(className?: string): ViewStyle | TextStyle | ImageStyle | undefined {
+function getStyleFromClassName(className?: string): StyleProp<ViewStyle | TextStyle | ImageStyle> {
   if (!className) return undefined;
   const styles = className.split(' ').filter(Boolean).map(cls => {
     try {
@@ -49,61 +50,69 @@ function getStyleFromClassName(className?: string): ViewStyle | TextStyle | Imag
 export function View(props: ViewProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNView style={[classNameStyle, style]} {...rest} />;
+  return <RNView style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function Text(props: TextProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNText style={[classNameStyle, style]} {...rest} />;
+  return <RNText style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function TextInput(props: TextInputProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNTextInput style={[classNameStyle, style]} {...rest} />;
+  return <RNTextInput style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function ScrollView(props: ScrollViewProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNScrollView style={[classNameStyle, style]} {...rest} />;
+  return <RNScrollView style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function Image(props: ImageProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNImage style={[classNameStyle, style]} {...rest} />;
+  return <RNImage style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function Pressable(props: PressableProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNPressable style={[classNameStyle, style]} {...rest} />;
+  if (typeof style === 'function') {
+    return (
+      <RNPressable
+        style={(state) => [classNameStyle as any, style(state) as any]}
+        {...rest}
+      />
+    );
+  }
+  return <RNPressable style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function TouchableOpacity(props: TouchableOpacityProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNTouchableOpacity style={[classNameStyle, style]} {...rest} />;
+  return <RNTouchableOpacity style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function TouchableHighlight(props: TouchableHighlightProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNTouchableHighlight style={[classNameStyle, style]} {...rest} />;
+  return <RNTouchableHighlight style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function ActivityIndicator(props: ActivityIndicatorProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNActivityIndicator style={[classNameStyle, style]} {...rest} />;
+  return <RNActivityIndicator style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 export function Modal(props: ModalProps) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNModal style={[classNameStyle, style]} {...rest} />;
+  return <RNModal style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 // FlatList with className support
@@ -111,7 +120,7 @@ type FlatListProps<T> = React.ComponentProps<typeof RNFlatList<T>> & ClassNamePr
 export function FlatList<T>(props: FlatListProps<T>) {
   const { className, style, ...rest } = props;
   const classNameStyle = getStyleFromClassName(className);
-  return <RNFlatList style={[classNameStyle, style]} {...rest} />;
+  return <RNFlatList style={[classNameStyle as any, style as any]} {...rest} />;
 }
 
 // Export other components from react-native

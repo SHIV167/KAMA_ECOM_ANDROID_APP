@@ -1,17 +1,19 @@
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
-import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState, useEffect } from 'react';
+import { Alert, Pressable, Text, TextInput, View, ActivityIndicator, Switch } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { ScrollView } from '../components/UniversalScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { apiRequest } from '../lib/api';
+import MobileHeader from '../components/MobileHeader';
 import type { AppDispatch, RootState } from '../store';
 import { fetchCurrentUser, logoutUser, updateProfile } from '../store/slices/authSlice';
 import * as Location from 'expo-location';
 
-type TabKey = 'profile' | 'orders' | 'addresses' | 'notifications';
+type TabKey = 'profile' | 'orders' | 'addresses' | 'notifications' | 'tickets';
 
 type Order = {
   id: string;
@@ -100,6 +102,8 @@ function formatDate(dateStr?: string): string {
   });
 }
 
+const THEME_RED = '#ad3132';
+
 function getStatusColor(status?: string): string {
   const s = (status || '').toLowerCase();
   if (s === 'delivered') return '#059669';
@@ -115,6 +119,7 @@ export default function AccountScreen() {
   const user = useSelector((s: RootState) => s.auth.user);
 
   const [tab, setTab] = useState<TabKey>('profile');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileForm, setProfileForm] = useState({
@@ -175,6 +180,81 @@ export default function AccountScreen() {
 
   const alerts = useMemo(() => alertsResp?.alerts || [], [alertsResp]);
   const unreadCount = useMemo(() => alertsResp?.unreadCount || 0, [alertsResp]);
+
+  // Fetch user tickets
+  const { data: ticketsResp, isLoading: isTicketsLoading } = useQuery<{ success: boolean; tickets: any[] }>({
+    queryKey: ['tickets', normalizedUserId],
+    queryFn: async () => apiRequest('GET', '/api/chat/tickets/my'),
+    enabled: Boolean(normalizedUserId),
+    refetchInterval: 30000,
+  });
+
+  const tickets = useMemo(() => ticketsResp?.tickets || [], [ticketsResp]);
+  const hasTickets = tickets.length > 0;
+
+  const [notificationEnabled, setNotificationEnabled] = useState(true);
+  const [liveChatEnabled, setLiveChatEnabled] = useState(true);
+
+  // Fetch settings for toggles
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => apiRequest<any>('GET', '/api/admin/settings', undefined, { auth: false }),
+  });
+
+  // Fetch user preferences
+  const { data: userPreferences, refetch: refetchUserPreferences } = useQuery({
+    queryKey: ['userPreferences', normalizedUserId],
+    queryFn: () => apiRequest<any>('GET', '/api/user/preferences'),
+    enabled: Boolean(normalizedUserId),
+  });
+
+  useEffect(() => {
+    if (userPreferences) {
+      // Use user's individual preference if available
+      setNotificationEnabled(userPreferences.pushEnabled !== undefined ? userPreferences.pushEnabled : !!(settings?.pushNotificationsEnabled || settings?.pushEnabled));
+      setLiveChatEnabled(userPreferences.liveChatEnabled !== undefined ? userPreferences.liveChatEnabled : !!(settings?.chatEnabled ?? true));
+    } else if (settings) {
+      // Fallback to global settings if user preferences not loaded yet
+      setNotificationEnabled(!!(settings.pushNotificationsEnabled || settings.pushEnabled));
+      setLiveChatEnabled(!!(settings.chatEnabled ?? true));
+    }
+  }, [settings, userPreferences]);
+
+  const toggleNotification = async (val: boolean) => {
+    setNotificationEnabled(val);
+    try {
+      await apiRequest('PATCH', '/api/user/preferences', { pushEnabled: val });
+      // Refetch user preferences to ensure UI is in sync
+      await refetchUserPreferences();
+      Toast.show({
+        type: 'success',
+        text1: `Notifications ${val ? 'Enabled' : 'Disabled'}`,
+        position: 'bottom',
+      });
+    } catch (err) {
+      setNotificationEnabled(!val);
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to update preferences',
+        text2: 'Please try again later',
+        position: 'bottom',
+      });
+    }
+  };
+
+  const toggleLiveChat = async (val: boolean) => {
+    setLiveChatEnabled(val);
+    try {
+      // await apiRequest('PATCH', '/api/user/preferences', { liveChatEnabled: val });
+      Toast.show({
+        type: 'success',
+        text1: `Live Chat ${val ? 'Enabled' : 'Disabled'}`,
+        position: 'bottom',
+      });
+    } catch (err) {
+      setLiveChatEnabled(!val);
+    }
+  };
 
   // Mark alert as read
   const markAlertRead = async (alertId: number) => {
@@ -446,51 +526,44 @@ export default function AccountScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 96 }}>
-        <View className="bg-[#f8f4ea] py-10">
-          <Text className="text-center text-3xl font-semibold text-zinc-900">My Account</Text>
-          {user?.name ? <Text className="text-center text-zinc-600 mt-2">Welcome back, {user.name}!</Text> : null}
-        </View>
-
-        <View className="px-4 -mt-6">
-          <View className="bg-white rounded-2xl border border-zinc-200 p-2 flex-row">
-            <Pressable
-              onPress={() => setTab('profile')}
-              className={`flex-1 py-3 rounded-xl items-center ${tab === 'profile' ? 'bg-black' : ''}`}
-            >
-              <Text className={`${tab === 'profile' ? 'text-white' : 'text-zinc-900'} font-semibold`}>Profile</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setTab('orders')}
-              className={`flex-1 py-3 rounded-xl items-center ${tab === 'orders' ? 'bg-black' : ''}`}
-            >
-              <Text className={`${tab === 'orders' ? 'text-white' : 'text-zinc-900'} font-semibold`}>Orders</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setTab('addresses')}
-              className={`flex-1 py-3 rounded-xl items-center ${tab === 'addresses' ? 'bg-black' : ''}`}
-            >
-              <Text className={`${tab === 'addresses' ? 'text-white' : 'text-zinc-900'} font-semibold`}>Addresses</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setTab('notifications')}
-              className={`flex-1 py-3 rounded-xl items-center flex-row justify-center ${tab === 'notifications' ? 'bg-black' : ''}`}
-            >
-              <Ionicons name="notifications-outline" size={16} color={tab === 'notifications' ? 'white' : '#18181b'} />
-              {unreadCount > 0 && tab !== 'notifications' && (
-                <View className="w-4 h-4 rounded-full bg-red-500 items-center justify-center ml-1">
-                  <Text className="text-white text-xs font-bold">{unreadCount > 9 ? '9+' : unreadCount}</Text>
-                </View>
-              )}
-              <Text className={`${tab === 'notifications' ? 'text-white' : 'text-zinc-900'} font-semibold ml-1`}>
-                {unreadCount > 0 ? `(${unreadCount})` : ''}
-              </Text>
-            </Pressable>
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
+      <MobileHeader title="Account" />
+      <View className="flex-1 relative">
+        <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 96 }}>
+          <View className="bg-[#f8f4ea] py-10">
+            <Text className="text-center text-3xl font-semibold text-zinc-900">My Account</Text>
+            {user?.name ? <Text className="text-center text-zinc-600 mt-2">Welcome back, {user.name}!</Text> : null}
           </View>
 
+          <View className="px-4 -mt-6">
+              <Pressable
+                onPress={() => setDropdownOpen(!dropdownOpen)}
+                className="bg-white rounded-2xl border border-zinc-200 p-4 flex-row items-center justify-between shadow-sm"
+              >
+                <View className="flex-row items-center">
+                  <Ionicons
+                    name={
+                      tab === 'profile' ? 'person-outline' :
+                      tab === 'orders' ? 'cart-outline' :
+                      tab === 'addresses' ? 'location-outline' :
+                      tab === 'notifications' ? 'notifications-outline' :
+                      'ticket-outline'
+                    }
+                    size={20}
+                    color="#ad3132"
+                  />
+                  <Text className="ml-3 font-semibold text-zinc-900 capitalize text-base">
+                    {tab === 'notifications' ? `Notifications (${unreadCount})` : tab}
+                  </Text>
+                </View>
+                <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={20} color="#71717a" />
+              </Pressable>
+          </View>
+
+          <View className="px-4">
+
           {tab === 'profile' ? (
-            <View className="mt-6">
+            <View className="mt-6 z-[0]">
               <View className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
                 <View className="bg-zinc-50 p-5 border-b border-zinc-200">
                   <Text className="text-lg font-semibold text-zinc-900">Profile Information</Text>
@@ -522,11 +595,11 @@ export default function AccountScreen() {
                         className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
                       />
 
-                      <View className="flex-row gap-3 mt-2">
-                        <Pressable onPress={saveProfile} className="flex-1 bg-black rounded-2xl py-4 items-center" hitSlop={10}>
+                      <View className="flex-row mt-2">
+                        <Pressable onPress={saveProfile} className="flex-1 bg-black rounded-2xl py-4 items-center mr-3" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                           <Text className="text-white font-semibold">Save</Text>
                         </Pressable>
-                        <Pressable onPress={() => setEditingProfile(false)} className="flex-1 border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={10}>
+                        <Pressable onPress={() => setEditingProfile(false)} className="flex-1 border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                           <Text className="text-zinc-900 font-semibold">Cancel</Text>
                         </Pressable>
                       </View>
@@ -549,11 +622,33 @@ export default function AccountScreen() {
                       <Pressable onPress={() => {
                         setProfileForm({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '' });
                         setEditingProfile(true);
-                      }} className="border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={10}>
+                      }} className="border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                         <Text className="text-zinc-900 font-semibold">Edit Profile</Text>
                       </Pressable>
                     </View>
                   )}
+                </View>
+              </View>
+
+              <View className="mt-6 bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+                <View className="bg-zinc-50 p-5 border-b border-zinc-200">
+                  <Text className="text-lg font-semibold text-zinc-900">Preferences</Text>
+                  <Text className="text-sm text-zinc-500 mt-1">Manage your app experience</Text>
+                </View>
+                <View className="p-5 gap-4">
+                  
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-1 mr-4">
+                      <Text className="text-base font-semibold text-zinc-900">Notifications</Text>
+                      <Text className="text-xs text-zinc-500">Enable or disable push notifications</Text>
+                    </View>
+                    <Switch
+                      value={notificationEnabled}
+                      onValueChange={toggleNotification}
+                      trackColor={{ false: '#d1d5db', true: '#ad3132' }}
+                      thumbColor={notificationEnabled ? '#fff' : '#f4f3f4'}
+                    />
+                  </View>
                 </View>
               </View>
 
@@ -587,11 +682,11 @@ export default function AccountScreen() {
                         className="border border-zinc-200 rounded-xl px-4 py-3 text-zinc-900"
                       />
 
-                      <View className="flex-row gap-3 mt-2">
-                        <Pressable onPress={submitPasswordChange} className="flex-1 bg-black rounded-2xl py-4 items-center" hitSlop={10}>
+                      <View className="flex-row mt-2">
+                        <Pressable onPress={submitPasswordChange} className="flex-1 bg-black rounded-2xl py-4 items-center mr-3" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                           <Text className="text-white font-semibold">Update Password</Text>
                         </Pressable>
-                        <Pressable onPress={() => setChangingPassword(false)} className="flex-1 border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={10}>
+                        <Pressable onPress={() => setChangingPassword(false)} className="flex-1 border border-zinc-300 rounded-2xl py-4 items-center" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                           <Text className="text-zinc-900 font-semibold">Cancel</Text>
                         </Pressable>
                       </View>
@@ -600,11 +695,32 @@ export default function AccountScreen() {
                     <Pressable
                       onPress={() => setChangingPassword(true)}
                       className="border border-zinc-300 rounded-2xl py-4 items-center"
-                      hitSlop={10}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
                       <Text className="text-zinc-900 font-semibold">Change Password</Text>
                     </Pressable>
                   )}
+                </View>
+              </View>
+
+              <View className="mt-6 bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+                <View className="bg-zinc-50 p-5 border-b border-zinc-200">
+                  <Text className="text-lg font-semibold text-zinc-900">My Appointments</Text>
+                  <Text className="text-sm text-zinc-500 mt-1">View and manage your appointments</Text>
+                </View>
+                <View className="p-5">
+                  <Pressable
+                    onPress={() => {
+                      if (navigation && typeof (navigation as any).navigate === 'function') {
+                        (navigation as any).navigate('Appointments');
+                      }
+                    }}
+                    className="border border-zinc-300 rounded-2xl py-4 items-center flex-row justify-center"
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
+                    <Ionicons name="calendar-outline" size={18} color="#18181b" />
+                    <Text className="text-zinc-900 font-semibold ml-2">View Appointments</Text>
+                  </Pressable>
                 </View>
               </View>
 
@@ -633,7 +749,7 @@ export default function AccountScreen() {
                       ]);
                     }}
                     className="border border-red-500 rounded-2xl py-4 items-center"
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
                     <Text className="text-red-600 font-semibold">Logout</Text>
                   </Pressable>
@@ -641,7 +757,7 @@ export default function AccountScreen() {
                   <Pressable
                     onPress={confirmDeleteAccount}
                     className="mt-3 rounded-2xl py-4 items-center"
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
                     <Text className="text-zinc-900 font-semibold">Delete Account</Text>
                   </Pressable>
@@ -777,7 +893,7 @@ export default function AccountScreen() {
                       <Pressable
                         onPress={() => setAddressForm((p) => ({ ...p, isDefault: !p.isDefault }))}
                         className={`rounded-2xl py-4 items-center ${addressForm.isDefault ? 'bg-black' : 'border border-zinc-300'}`}
-                        hitSlop={10}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                       >
                         <Text className={`${addressForm.isDefault ? 'text-white' : 'text-zinc-900'} font-semibold`}
                         >
@@ -785,8 +901,8 @@ export default function AccountScreen() {
                         </Text>
                       </Pressable>
 
-                      <View className="flex-row gap-3 mt-2">
-                        <Pressable onPress={saveAddress} className="flex-1 bg-black rounded-2xl py-4 items-center" hitSlop={10}>
+                      <View className="flex-row mt-2">
+                        <Pressable onPress={saveAddress} className="flex-1 bg-black rounded-2xl py-4 items-center mr-3" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                           <Text className="text-white font-semibold">Save Address</Text>
                         </Pressable>
                         <Pressable
@@ -795,7 +911,7 @@ export default function AccountScreen() {
                             setEditingAddressId(null);
                           }}
                           className="flex-1 border border-zinc-300 rounded-2xl py-4 items-center"
-                          hitSlop={10}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
                           <Text className="text-zinc-900 font-semibold">Cancel</Text>
                         </Pressable>
@@ -807,9 +923,9 @@ export default function AccountScreen() {
                         <View key={a.id} className="border border-zinc-200 rounded-2xl p-4">
                           <View className="flex-row items-center justify-between">
                             <Text className="text-zinc-900 font-semibold">{a.isDefault ? 'Default Address' : 'Address'}</Text>
-                            <View className="flex-row gap-3">
+                            <View className="flex-row">
                               {!a.isDefault ? (
-                                <Pressable onPress={() => makeDefaultAddress(a.id)} hitSlop={10}>
+                                <Pressable onPress={() => makeDefaultAddress(a.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                                   <Text className="text-zinc-900 font-semibold">Make Default</Text>
                                 </Pressable>
                               ) : null}
@@ -830,7 +946,7 @@ export default function AccountScreen() {
                                   setEditingAddressId(a.id);
                                   setEditingAddress(true);
                                 }}
-                                hitSlop={10}
+                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                               >
                                 <Text className="text-zinc-900 font-semibold">Edit</Text>
                               </Pressable>
@@ -841,7 +957,7 @@ export default function AccountScreen() {
                                     { text: 'Delete', style: 'destructive', onPress: () => deleteAddress(a.id) },
                                   ]);
                                 }}
-                                hitSlop={10}
+                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                               >
                                 <Text className="text-red-600 font-semibold">Delete</Text>
                               </Pressable>
@@ -877,7 +993,7 @@ export default function AccountScreen() {
                             setEditingAddressId(null);
                             setEditingAddress(true);
                           }}
-                          hitSlop={10}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
                           <Text className="text-zinc-900 font-semibold">Edit</Text>
                         </Pressable>
@@ -894,19 +1010,33 @@ export default function AccountScreen() {
                   )}
 
                   {!editingAddress ? (
-                    <View className="mt-4 gap-3">
+                    <View className="mt-6" style={{ gap: 12 }}>
                       <Pressable
                         onPress={handleGetCurrentLocation}
                         disabled={locationLoading}
-                        className={`rounded-2xl py-4 items-center flex-row justify-center ${locationLoading ? 'bg-green-400' : 'bg-green-600'}`}
-                        hitSlop={10}
+                        className="rounded-2xl py-4 px-5 items-center flex-row justify-center overflow-hidden"
+                        style={{
+                          backgroundColor: locationLoading ? '#d1d5db' : THEME_RED,
+                          shadowColor: locationLoading ? 'transparent' : THEME_RED,
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: locationLoading ? 0 : 0.25,
+                          shadowRadius: 12,
+                          elevation: locationLoading ? 0 : 6,
+                        }}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                       >
                         {locationLoading ? (
-                          <ActivityIndicator color="white" size="small" />
+                          <ActivityIndicator color="#fff" size="small" />
                         ) : (
-                          <Text className="text-white font-semibold">📍 Use Current Location</Text>
+                          <>
+                            <Ionicons name="locate-outline" size={18} color="#fff" />
+                            <Text className="text-white font-extrabold text-sm ml-2">
+                              Use Current Location
+                            </Text>
+                          </>
                         )}
                       </Pressable>
+
                       <Pressable
                         onPress={() => {
                           setAddressForm({
@@ -925,14 +1055,81 @@ export default function AccountScreen() {
                           setIsLocationDetected(false);
                           setEditingAddress(true);
                         }}
-                        className="bg-black rounded-2xl py-4 items-center"
-                        hitSlop={10}
+                        className="rounded-2xl py-4 px-5 items-center flex-row justify-center overflow-hidden"
+                        style={{
+                          backgroundColor: THEME_RED,
+                          shadowColor: THEME_RED,
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.25,
+                          shadowRadius: 12,
+                          elevation: 6,
+                        }}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                       >
-                        <Text className="text-white font-semibold">Add New Address</Text>
+                        <Ionicons name="add-circle-outline" size={18} color="#fff" />
+                        <Text className="text-white font-extrabold text-sm ml-2">
+                          Add New Address
+                        </Text>
                       </Pressable>
                     </View>
                   ) : null}
                 </View>
+              </View>
+            </View>
+          ) : null}
+
+          {tab === 'tickets' ? (
+            <View className="mt-6">
+              <View className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+                <View className="bg-zinc-50 p-5 border-b border-zinc-200">
+                  <Text className="font-semibold text-lg">Support Tickets</Text>
+                  <Text className="text-sm text-gray-500 mt-1">View your ticket status and details</Text>
+                </View>
+                {isTicketsLoading ? (
+                  <View className="items-center justify-center py-12">
+                    <ActivityIndicator size="large" color="#ad3132" />
+                  </View>
+                ) : tickets.length === 0 ? (
+                  <View className="items-center py-12">
+                    <Ionicons name="ticket-outline" size={40} color="#d1d5db" />
+                    <Text className="text-gray-500 mt-2">No tickets found</Text>
+                  </View>
+                ) : (
+                  <View className="divide-y divide-zinc-100">
+                    {tickets.map((ticket: any) => (
+                      <View key={ticket.id} className="p-4">
+                        <View className="flex-row items-center justify-between mb-1">
+                          <Text className="font-mono text-sm font-bold text-primary">{ticket.ticketNumber}</Text>
+                          <View className={`px-2 py-0.5 rounded-full ${
+                            ticket.status === 'open' ? 'bg-amber-50' :
+                            ticket.status === 'in_progress' ? 'bg-blue-50' :
+                            ticket.status === 'resolved' ? 'bg-emerald-50' :
+                            'bg-gray-50'
+                          }`}>
+                            <Text className={`text-xs font-medium ${
+                              ticket.status === 'open' ? 'text-amber-700' :
+                              ticket.status === 'in_progress' ? 'text-blue-700' :
+                              ticket.status === 'resolved' ? 'text-emerald-700' :
+                              'text-gray-600'
+                            }`}>
+                              {ticket.status.replace('_', ' ')}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text className="font-semibold text-gray-900">{ticket.subject}</Text>
+                        <Text className="text-sm text-gray-500 mt-0.5">{ticket.category}</Text>
+                        <Text className="text-xs text-gray-400 mt-1">Created: {new Date(ticket.createdAt).toLocaleDateString()}</Text>
+                        <Text className="text-sm text-gray-700 mt-2">{ticket.description}</Text>
+                        {ticket.adminNotes && (
+                          <View className="mt-2 bg-blue-50 rounded-lg p-3">
+                            <Text className="text-xs font-semibold text-blue-700 mb-1">Admin Response</Text>
+                            <Text className="text-sm text-blue-900">{ticket.adminNotes}</Text>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
           ) : null}
@@ -1027,8 +1224,52 @@ export default function AccountScreen() {
               </View>
             </View>
           ) : null}
-        </View>
-      </ScrollView>
+          </View>
+        </ScrollView>
+
+        {dropdownOpen && (
+          <View 
+            className="absolute bg-white rounded-2xl border border-zinc-200 shadow-xl overflow-hidden z-[9999]"
+            style={{ 
+              top: 140,
+              left: 16, 
+              right: 16,
+            }}
+          >
+            {[
+              { key: 'profile', label: 'Profile', icon: 'person-outline' },
+              { key: 'orders', label: 'Orders', icon: 'cart-outline' },
+              { key: 'addresses', label: 'Addresses', icon: 'location-outline' },
+              { key: 'notifications', label: `Notifications (${unreadCount})`, icon: 'notifications-outline' },
+              { key: 'tickets', label: 'Tickets', icon: 'ticket-outline' },
+            ].map((item) => (
+              <Pressable
+                key={item.key}
+                onPress={() => {
+                  setTab(item.key as TabKey);
+                  setDropdownOpen(false);
+                }}
+                style={{ backgroundColor: tab === item.key ? 'rgba(173, 49, 50, 0.1)' : 'transparent' }}
+                className="flex-row items-center justify-between p-4 border-b border-zinc-50"
+              >
+                <View className="flex-row items-center">
+                  <Ionicons 
+                    name={item.icon as any} 
+                    size={18} 
+                    color={tab === item.key ? '#ad3132' : '#71717a'} 
+                  />
+                  <Text className={`ml-3 text-base ${tab === item.key ? 'text-[#ad3132] font-bold' : 'text-zinc-700 font-medium'}`}>
+                    {item.label}
+                  </Text>
+                </View>
+                {tab === item.key && (
+                  <Ionicons name="checkmark-circle" size={20} color="#10b981" />
+                )}
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
     </SafeAreaView>
   );
 }

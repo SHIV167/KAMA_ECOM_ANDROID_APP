@@ -64,6 +64,7 @@ export const loginUser = createAsyncThunk(
       const user = normalizeUser(resp);
       return { user };
     } catch (e) {
+      console.error('[Auth] Login failed:', e);
       return rejectWithValue(e instanceof Error ? e.message : 'Login failed');
     }
   }
@@ -79,6 +80,7 @@ export const sendLoginOtp = createAsyncThunk(
       });
       return { ok: true };
     } catch (e) {
+      console.error('[Auth] Send OTP failed:', e);
       return rejectWithValue(e instanceof Error ? e.message : 'Failed to send OTP');
     }
   }
@@ -102,6 +104,7 @@ export const verifyLoginOtp = createAsyncThunk(
       const user = normalizeUser(rawUser);
       return { user };
     } catch (e) {
+      console.error('[Auth] OTP verification failed:', e);
       return rejectWithValue(e instanceof Error ? e.message : 'OTP verification failed');
     }
   }
@@ -132,6 +135,7 @@ export const googleLoginUser = createAsyncThunk(
       const user = normalizeUser(resp);
       return { user };
     } catch (e) {
+      console.error('[Auth] Google login failed:', e);
       return rejectWithValue(e instanceof Error ? e.message : 'Google login failed');
     }
   }

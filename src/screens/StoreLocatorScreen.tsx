@@ -23,6 +23,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
+import { useResponsive } from '../hooks/useResponsive';
 
 // Enable LayoutAnimation for Android
 if (
@@ -67,7 +68,7 @@ const STORE_TYPE_CONFIG: Record<string, { gradient: string[]; icon: string; badg
     badge: 'Premium'
   },
   'Standalone': { 
-    gradient: ['#059669', '#10b981'], 
+    gradient: ['#ad3132', '#c44040'], 
     icon: 'storefront',
     badge: 'Flagship'
   },
@@ -90,6 +91,7 @@ const STORE_TYPE_CONFIG: Record<string, { gradient: string[]; icon: string; badg
 
 export default function StoreLocatorScreen() {
   const navigation = useNavigation<any>();
+  const { isTablet, contentWidth } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
@@ -115,8 +117,8 @@ export default function StoreLocatorScreen() {
           <Ionicons name={icon} size={22} color={iconColor} />
         </View>
         <View className="ml-3 flex-1">
-          <Text className="text-zinc-900 font-extrabold text-xl">{title}</Text>
-          {subtitle ? <Text className="text-zinc-500 text-xs mt-0.5">{subtitle}</Text> : null}
+          <Text className="text-zinc-900 font-extrabold text-xl tracking-tight" numberOfLines={1}>{title}</Text>
+          {subtitle ? <Text className="text-zinc-500 text-xs mt-1" numberOfLines={2}>{subtitle}</Text> : null}
         </View>
       </View>
     ),
@@ -135,14 +137,22 @@ export default function StoreLocatorScreen() {
     staleTime: 10 * 60 * 1000,
   });
 
-  const { 
-    data: stores, 
-    isLoading, 
-    error, 
-    refetch 
+  const {
+    data: stores,
+    isLoading,
+    error,
+    refetch
   } = useQuery<StoresResponse>({
     queryKey: ['stores'],
-    queryFn: async () => apiRequest<StoresResponse>('GET', '/api/stores', undefined, { auth: false }),
+    queryFn: async () => {
+      const res = await apiRequest<unknown>('GET', '/api/stores', undefined, { auth: false });
+      if (Array.isArray(res)) return res as StoresResponse;
+      const wrapped =
+        (res as any)?.stores ??
+        (res as any)?.data ??
+        (res as any)?.items;
+      return Array.isArray(wrapped) ? (wrapped as StoresResponse) : [];
+    },
     staleTime: 5 * 60 * 1000,
   });
 
@@ -241,12 +251,12 @@ export default function StoreLocatorScreen() {
     return (
       <Pressable
         onPress={() => toggleStoreSelection(store)}
-        className="bg-white rounded-3xl mb-4 overflow-hidden mx-4"
+        className="bg-white rounded-3xl mb-4 overflow-hidden mx-4 border border-zinc-100"
         style={{
           shadowColor: '#000',
           shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.08,
-          shadowRadius: 16,
+          shadowOpacity: 0.06,
+          shadowRadius: 14,
           elevation: 4,
         }}
       >
@@ -259,108 +269,133 @@ export default function StoreLocatorScreen() {
         >
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center flex-1">
-              <View className="w-10 h-10 bg-white/20 rounded-xl items-center justify-center">
-                <Ionicons name={typeConfig.icon as any} size={20} color="#fff" />
+              <View className="w-8 h-8 bg-white/20 rounded-lg items-center justify-center mr-3">
+                <Ionicons name={typeConfig.icon as any} size={16} color="#fff" />
               </View>
-              <View className="ml-3 flex-1">
-                <Text className="text-white font-bold text-lg" numberOfLines={1}>{store.name}</Text>
-                <View className="flex-row items-center mt-1">
-                  <View className="bg-white/20 px-2 py-0.5 rounded-full">
-                    <Text className="text-white text-xs font-medium">{typeConfig.badge}</Text>
+              <View className="flex-1">
+                <Text className="text-white font-bold text-base" numberOfLines={1}>{store.name}</Text>
+                <View className="flex-row items-center mt-0.5">
+                  <View className="bg-white/20 px-2 py-0.5 rounded-full mr-2">
+                    <Text className="text-white text-xs font-semibold">{typeConfig.badge}</Text>
                   </View>
-                  <View className={`w-2 h-2 rounded-full mx-2 ${store.isActive ? 'bg-green-400' : 'bg-red-400'}`} />
-                  <Text className="text-white/80 text-xs">{store.isActive ? 'Open Now' : 'Closed'}</Text>
+                  <View className="flex-row items-center">
+                    <View className={`w-1.5 h-1.5 rounded-full mr-1 ${store.isActive ? 'bg-green-400' : 'bg-red-400'}`} />
+                    <Text className="text-white/90 text-xs font-medium">{store.isActive ? 'Open Now' : 'Closed'}</Text>
+                  </View>
                 </View>
               </View>
             </View>
-            <Ionicons 
-              name={isSelected ? "chevron-up" : "chevron-down"} 
-              size={20} 
-              color="rgba(255,255,255,0.8)" 
+
+            <Ionicons
+              name={isSelected ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color="rgba(255,255,255,0.85)"
             />
           </View>
         </LinearGradient>
 
         {/* Store Details */}
         <View className="p-4">
-          {/* Location Info */}
+          {/* Address */}
           <View className="flex-row items-start mb-3">
-            <View className="w-8 h-8 bg-emerald-50 rounded-lg items-center justify-center">
-              <Ionicons name="location" size={16} color="#059669" />
+            <View className="w-9 h-9 bg-red-50 rounded-xl items-center justify-center mt-0.5">
+              <Ionicons name="location" size={18} color="#ad3132" />
             </View>
             <View className="ml-3 flex-1">
-              <Text className="text-zinc-800 font-medium text-sm">{store.address}</Text>
-              <Text className="text-zinc-500 text-sm">{store.city}, {store.state}</Text>
+              <Text className="text-zinc-800 font-semibold text-sm leading-5" numberOfLines={2}>{store.address}</Text>
+              <Text className="text-zinc-500 text-xs mt-0.5" numberOfLines={1}>{store.city}, {store.state}</Text>
             </View>
           </View>
 
-          {/* Contact & Hours Row */}
+          {/* Info Chips Row */}
           <View className="flex-row mb-3">
-            <View className="flex-1 flex-row items-center">
-              <View className="w-8 h-8 bg-blue-50 rounded-lg items-center justify-center">
-                <Ionicons name="call" size={16} color="#2563eb" />
-              </View>
-              <Pressable onPress={() => openUrl(`tel:${store.phone}`)}>
-                <Text className="text-blue-600 font-medium text-sm ml-2">{store.phone}</Text>
+            {store.phone ? (
+              <Pressable
+                onPress={() => openUrl(`tel:${store.phone}`)}
+                className="flex-1 flex-row items-center bg-zinc-50 px-3 py-2.5 rounded-xl border border-zinc-100 mr-2"
+              >
+                <View className="w-7 h-7 bg-blue-50 rounded-lg items-center justify-center">
+                  <Ionicons name="call" size={14} color="#2563eb" />
+                </View>
+                <Text className="text-blue-600 font-semibold text-xs ml-2 flex-1" numberOfLines={1}>{store.phone}</Text>
               </Pressable>
-            </View>
-            <View className="flex-1 flex-row items-center">
-              <View className="w-8 h-8 bg-amber-50 rounded-lg items-center justify-center">
-                <Ionicons name="time" size={16} color="#d97706" />
+            ) : null}
+            {store.hours ? (
+              <View className="flex-1 flex-row items-center bg-zinc-50 px-3 py-2.5 rounded-xl border border-zinc-100">
+                <View className="w-7 h-7 bg-amber-50 rounded-lg items-center justify-center">
+                  <Ionicons name="time" size={14} color="#d97706" />
+                </View>
+                <Text className="text-zinc-600 font-medium text-xs ml-2 flex-1" numberOfLines={1}>{store.hours}</Text>
               </View>
-              <Text className="text-zinc-600 text-sm ml-2">{store.hours}</Text>
-            </View>
+            ) : null}
+          </View>
+
+          {/* Always Visible Action Buttons */}
+          <View className="flex-row items-center">
+            <Pressable
+              onPress={() => openUrl(getDirectionsUrl(store))}
+              className="flex-1 flex-row items-center justify-center py-3 rounded-xl mr-2"
+              style={{ backgroundColor: '#ad3132' }}
+            >
+              <Ionicons name="navigate" size={16} color="#fff" />
+              <Text className="text-white font-bold text-xs ml-1.5">Get Directions</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => openUrl(getMapUrl(store))}
+              className="flex-1 flex-row items-center justify-center py-3 rounded-xl bg-zinc-50 border border-zinc-200 mr-2"
+            >
+              <Ionicons name="map" size={16} color="#52525b" />
+              <Text className="text-zinc-700 font-bold text-xs ml-1.5">View Map</Text>
+            </Pressable>
+            {store.phone ? (
+              <Pressable
+                onPress={() => openUrl(`tel:${store.phone}`)}
+                className="flex-row items-center justify-center py-3 px-4 rounded-xl bg-zinc-50 border border-zinc-200"
+              >
+                <Ionicons name="call" size={16} color="#2563eb" />
+              </Pressable>
+            ) : null}
           </View>
 
           {/* Expanded Details */}
           {isSelected && (
             <>
               {/* Email & Website */}
-              <View className="flex-row mb-3 pt-2 border-t border-zinc-100">
+              <View className="flex-row mt-3 pt-3 border-t border-zinc-100">
                 {store.email && (
-                  <Pressable 
+                  <Pressable
                     onPress={() => openUrl(`mailto:${store.email}`)}
-                    className="flex-1 flex-row items-center"
+                    className="flex-1 flex-row items-center bg-zinc-50 px-3 py-2.5 rounded-xl border border-zinc-100 mr-2"
                   >
-                    <Ionicons name="mail-outline" size={16} color="#71717a" />
-                    <Text className="text-zinc-600 text-sm ml-2" numberOfLines={1}>{store.email}</Text>
+                    <View className="w-7 h-7 bg-violet-50 rounded-lg items-center justify-center">
+                      <Ionicons name="mail" size={14} color="#7c3aed" />
+                    </View>
+                    <Text className="text-violet-600 font-medium text-xs ml-2" numberOfLines={1}>{store.email}</Text>
                   </Pressable>
                 )}
                 {store.website && (
-                  <Pressable 
+                  <Pressable
                     onPress={() => openUrl(store.website)}
-                    className="flex-row items-center"
+                    className="flex-1 flex-row items-center bg-zinc-50 px-3 py-2.5 rounded-xl border border-zinc-100"
                   >
-                    <Ionicons name="globe-outline" size={16} color="#71717a" />
-                    <Text className="text-emerald-600 text-sm ml-1">Website</Text>
+                    <View className="w-7 h-7 bg-red-50 rounded-lg items-center justify-center">
+                      <Ionicons name="globe" size={14} color="#ad3132" />
+                    </View>
+                    <Text className="text-red-600 font-medium text-xs ml-2">Website</Text>
                   </Pressable>
                 )}
               </View>
 
               {/* Notes */}
               {store.notes && (
-                <View className="bg-zinc-50 rounded-xl p-3 mb-3">
-                  <Text className="text-zinc-600 text-sm">{store.notes}</Text>
+                <View className="bg-amber-50 rounded-xl p-3 mt-3 border border-amber-100">
+                  <View className="flex-row items-center mb-1">
+                    <Ionicons name="information-circle" size={14} color="#d97706" />
+                    <Text className="text-amber-700 font-semibold text-xs ml-1">Note</Text>
+                  </View>
+                  <Text className="text-zinc-600 text-xs leading-4" numberOfLines={4}>{store.notes}</Text>
                 </View>
               )}
-
-              {/* Action Buttons */}
-              <View className="flex-row gap-3">
-                <Pressable
-                  onPress={() => openUrl(getDirectionsUrl(store))}
-                  className="flex-1 bg-emerald-600 py-3 rounded-xl flex-row items-center justify-center"
-                >
-                  <Ionicons name="navigate" size={18} color="#fff" />
-                  <Text className="text-white font-bold text-sm ml-2">Get Directions</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => openUrl(getMapUrl(store))}
-                  className="flex-1 bg-zinc-100 py-3 rounded-xl flex-row items-center justify-center"
-                >
-                  <Ionicons name="map" size={18} color="#52525b" />
-                  <Text className="text-zinc-700 font-bold text-sm ml-2">View on Map</Text>
-                </Pressable>
-              </View>
             </>
           )}
         </View>
@@ -371,10 +406,22 @@ export default function StoreLocatorScreen() {
   const renderFilterChip = (label: string, isSelected: boolean, onPress: () => void, color?: string) => (
     <Pressable
       onPress={onPress}
-      className={`px-4 py-2 rounded-full mr-2 ${isSelected ? '' : 'bg-white border border-zinc-200'}`}
-      style={isSelected ? { backgroundColor: color || '#059669' } : undefined}
+      className={`rounded-full mr-2 ${isSelected ? '' : 'bg-zinc-100 border border-zinc-200'}`}
+      style={
+        isSelected
+          ? {
+              backgroundColor: color || '#ad3132',
+              height: 32,
+              paddingHorizontal: 16,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }
+          : { height: 32, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' }
+      }
     >
-      <Text className={`text-sm font-semibold ${isSelected ? 'text-white' : 'text-zinc-700'}`}>{label}</Text>
+      <Text className={`text-xs font-semibold ${isSelected ? 'text-white' : 'text-zinc-600'}`} style={{ textAlign: 'center' }}>
+        {label}
+      </Text>
     </Pressable>
   );
 
@@ -384,87 +431,64 @@ export default function StoreLocatorScreen() {
     return (
       <View className="mx-4 mt-6">
         <View
-          className="bg-white rounded-3xl overflow-hidden border border-zinc-200"
+          className="bg-white rounded-3xl overflow-hidden border border-zinc-100"
           style={{
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.06,
-            shadowRadius: 12,
-            elevation: 3,
+            shadowOpacity: 0.05,
+            shadowRadius: 14,
+            elevation: 4,
           }}
         >
-          <View className="p-5 border-b border-zinc-100">
+          <View className="p-4 border-b border-zinc-100">
             <SectionHeader
               icon="map"
-              iconBg="bg-emerald-100"
-              iconColor="#059669"
+              iconBg="bg-red-100"
+              iconColor="#ad3132"
               title="Map Preview"
-              subtitle="Select a store to view location and actions"
+              subtitle="Tap a store to view location"
             />
           </View>
-          <View className="h-40 bg-zinc-100 items-center justify-center">
-            <Ionicons name="map" size={44} color="#71717a" />
-            <Text className="text-zinc-700 font-bold mt-2">
-              {active ? active.name : 'Select a store to view on map'}
-            </Text>
-            <Text className="text-zinc-500 text-xs mt-1">
-              {active ? `${active.city}, ${active.state}` : 'Tap any store card to see details here'}
-            </Text>
-          </View>
-
-          <View className="p-4">
+          <View className="h-36 bg-zinc-50 items-center justify-center">
             {active ? (
-              <>
-                <View className="flex-row items-start">
-                  <View className="w-10 h-10 bg-emerald-50 rounded-xl items-center justify-center">
-                    <Ionicons name="location" size={18} color="#059669" />
-                  </View>
-                  <View className="ml-3 flex-1">
-                    <Text className="text-zinc-900 font-semibold" numberOfLines={1}>
-                      {active.address}
-                    </Text>
-                    <Text className="text-zinc-500 text-sm" numberOfLines={2}>
-                      {active.city}, {active.state}
-                    </Text>
-                  </View>
+              <Pressable
+                onPress={() => openUrl(getMapUrl(active))}
+                className="items-center"
+              >
+                <View className="w-14 h-14 bg-red-100 rounded-2xl items-center justify-center mb-2">
+                  <Ionicons name="navigate" size={28} color="#ad3132" />
                 </View>
-
-                <View className="flex-row mt-4" style={{ gap: 10 }}>
-                  <Pressable
-                    onPress={() => openUrl(getDirectionsUrl(active))}
-                    className="flex-1 bg-emerald-600 py-3 rounded-xl flex-row items-center justify-center"
-                  >
-                    <Ionicons name="navigate" size={18} color="#fff" />
-                    <Text className="text-white font-bold text-sm ml-2">Directions</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => openUrl(getMapUrl(active))}
-                    className="flex-1 bg-zinc-100 py-3 rounded-xl flex-row items-center justify-center"
-                  >
-                    <Ionicons name="map" size={18} color="#52525b" />
-                    <Text className="text-zinc-700 font-bold text-sm ml-2">View Map</Text>
-                  </Pressable>
-                </View>
-
-                {active.phone ? (
-                  <Pressable
-                    onPress={() => openUrl(`tel:${active.phone}`)}
-                    className="mt-3 bg-white border border-zinc-200 py-3 rounded-xl flex-row items-center justify-center"
-                  >
-                    <Ionicons name="call" size={18} color="#2563eb" />
-                    <Text className="text-blue-600 font-bold text-sm ml-2">Call Store</Text>
-                  </Pressable>
-                ) : null}
-              </>
+                <Text className="text-zinc-800 font-bold text-sm">{active.name}</Text>
+                <Text className="text-zinc-500 text-xs mt-0.5">{active.city}, {active.state}</Text>
+                <Text className="text-red-600 text-xs font-semibold mt-1.5">Tap to open in Maps</Text>
+              </Pressable>
             ) : (
-              <View className="flex-row items-center justify-between">
-                <Text className="text-zinc-600 text-sm">Map preview will appear here</Text>
-                <View className="w-10 h-10 bg-zinc-100 rounded-xl items-center justify-center">
-                  <Ionicons name="chevron-down" size={18} color="#71717a" />
-                </View>
-              </View>
+              <>
+                <Ionicons name="map-outline" size={40} color="#d4d4d8" />
+                <Text className="text-zinc-400 font-medium text-sm mt-2">Select a store to view on map</Text>
+              </>
             )}
           </View>
+
+          {active && (
+            <View className="p-4 flex-row items-center">
+              <Pressable
+                onPress={() => openUrl(getDirectionsUrl(active))}
+                className="flex-1 flex-row items-center justify-center py-3 rounded-xl mr-2"
+                style={{ backgroundColor: '#ad3132' }}
+              >
+                <Ionicons name="navigate" size={16} color="#fff" />
+                <Text className="text-white font-bold text-xs ml-1.5">Get Directions</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openUrl(`tel:${active.phone}`)}
+                className="flex-row items-center justify-center py-3 px-4 rounded-xl bg-zinc-50 border border-zinc-200"
+              >
+                <Ionicons name="call" size={16} color="#2563eb" />
+                <Text className="text-blue-600 font-bold text-xs ml-1.5">Call</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     );
@@ -472,7 +496,8 @@ export default function StoreLocatorScreen() {
 
   // Stats section
   const renderStats = () => (
-    <View className="flex-row justify-around py-4 px-4 bg-white mx-4 rounded-2xl -mt-6 z-10"
+    <View
+      className="flex-row py-3 px-3 bg-white mx-4 rounded-2xl -mt-8 z-10 border border-zinc-100"
       style={{
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 4 },
@@ -481,32 +506,50 @@ export default function StoreLocatorScreen() {
         elevation: 5,
       }}
     >
-      <View className="items-center">
-        <View className="w-12 h-12 bg-emerald-100 rounded-xl items-center justify-center mb-1">
-          <Ionicons name="storefront" size={24} color="#059669" />
+      <View className="flex-1 items-center bg-red-50 rounded-xl py-3 px-1">
+        <View className="w-8 h-8 bg-red-100 rounded-lg items-center justify-center mb-1">
+          <Ionicons name="storefront" size={16} color="#ad3132" />
         </View>
-        <Text className="text-zinc-900 font-bold text-xl">{stores?.length || 0}</Text>
-        <Text className="text-zinc-500 text-xs">Total Stores</Text>
+        <Text className="text-zinc-900 font-extrabold text-sm" numberOfLines={1}>
+          {stores?.length || 0}
+        </Text>
+        <Text className="text-zinc-500 text-xs" numberOfLines={1}>
+          Stores
+        </Text>
       </View>
-      <View className="items-center">
-        <View className="w-12 h-12 bg-blue-100 rounded-xl items-center justify-center mb-1">
-          <Ionicons name="location" size={24} color="#2563eb" />
+
+      <View style={{ width: 8 }} />
+
+      <View className="flex-1 items-center bg-blue-50 rounded-xl py-3 px-1">
+        <View className="w-8 h-8 bg-blue-100 rounded-lg items-center justify-center mb-1">
+          <Ionicons name="location" size={16} color="#2563eb" />
         </View>
-        <Text className="text-zinc-900 font-bold text-xl">{cities.length}</Text>
-        <Text className="text-zinc-500 text-xs">Cities</Text>
+        <Text className="text-zinc-900 font-extrabold text-sm" numberOfLines={1}>
+          {cities.length}
+        </Text>
+        <Text className="text-zinc-500 text-xs" numberOfLines={1}>
+          Cities
+        </Text>
       </View>
-      <View className="items-center">
-        <View className="w-12 h-12 bg-amber-100 rounded-xl items-center justify-center mb-1">
-          <Ionicons name="checkmark-circle" size={24} color="#d97706" />
+
+      <View style={{ width: 8 }} />
+
+      <View className="flex-1 items-center bg-amber-50 rounded-xl py-3 px-1">
+        <View className="w-8 h-8 bg-amber-100 rounded-lg items-center justify-center mb-1">
+          <Ionicons name="checkmark-circle" size={16} color="#d97706" />
         </View>
-        <Text className="text-zinc-900 font-bold text-xl">{stores?.filter(s => s.isActive).length || 0}</Text>
-        <Text className="text-zinc-500 text-xs">Open Now</Text>
+        <Text className="text-zinc-900 font-extrabold text-sm" numberOfLines={1}>
+          {stores?.filter((s) => s.isActive).length || 0}
+        </Text>
+        <Text className="text-zinc-500 text-xs" numberOfLines={1}>
+          Open Now
+        </Text>
       </View>
     </View>
   );
 
   return (
-    <SafeAreaView edges={['top']} className="flex-1" style={{ flex: 1, backgroundColor: '#fafaf9' }}>
+    <SafeAreaView edges={[]} className="flex-1" style={{ flex: 1, backgroundColor: '#fafaf9' }}>
       <MobileHeader
         title="Store Locator"
         showBack
@@ -523,32 +566,36 @@ export default function StoreLocatorScreen() {
         renderItem={renderStoreCard}
         keyExtractor={(item) => String((item as any)?._id ?? (item as any)?.id ?? '')}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: 0, paddingBottom: 32 }}
+        contentContainerStyle={{
+          paddingTop: 0,
+          paddingBottom: 32,
+          ...(isTablet ? { maxWidth: contentWidth, alignSelf: 'center', width: '100%' } : {}),
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#059669']}
-            tintColor="#059669"
+            colors={['#ad3132']}
+            tintColor="#ad3132"
           />
         }
         ListHeaderComponent={
           <View>
             {/* Hero Section with Gradient */}
             <LinearGradient
-              colors={['#059669', '#047857', '#065f46']}
+              colors={['#ad3132', '#8b2222', '#6b1a1a']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={{ paddingHorizontal: 16, paddingVertical: 28, paddingBottom: 40 }}
+              style={{ paddingHorizontal: 20, paddingVertical: 28, paddingBottom: 40 }}
             >
-              <View className="flex-row items-center mb-2">
-                <View className="bg-white/20 rounded-full px-3 py-1 flex-row items-center">
-                  <Ionicons name="location" size={12} color="#fff" />
-                  <Text className="text-white text-xs font-medium ml-1">Find Stores Near You</Text>
+              <View className="flex-row items-center mb-3">
+                <View className="bg-white/20 rounded-full px-3 py-1.5 flex-row items-center">
+                  <Ionicons name="storefront" size={14} color="#fff" />
+                  <Text className="text-white text-xs font-semibold ml-1.5">Find Stores Near You</Text>
                 </View>
               </View>
-              <Text className="text-white font-bold text-3xl">Visit Our Stores</Text>
-              <Text className="text-white/80 text-sm mt-2">
+              <Text className="text-white font-bold text-3xl tracking-tight">Visit Our Stores</Text>
+              <Text className="text-white/80 text-sm mt-2 leading-5">
                 Experience authentic Ayurvedic wellness at our locations across India
               </Text>
             </LinearGradient>
@@ -561,7 +608,7 @@ export default function StoreLocatorScreen() {
 
             {/* Search and Filters */}
             <View
-              className="mx-4 mt-6 bg-white rounded-3xl p-5"
+              className="mx-4 mt-5 bg-white rounded-3xl p-4"
               style={{
                 shadowColor: '#000',
                 shadowOffset: { width: 0, height: 4 },
@@ -570,33 +617,25 @@ export default function StoreLocatorScreen() {
                 elevation: 3,
               }}
             >
-              <SectionHeader
-                icon="search"
-                iconBg="bg-zinc-100"
-                iconColor="#111827"
-                title="Search & Filters"
-                subtitle="Find stores by name, city, or type"
-              />
-
               {/* Search Input */}
-              <View className="flex-row items-center bg-white rounded-2xl px-4 py-3.5 border border-zinc-200">
-                <Ionicons name="search" size={20} color="#9ca3af" />
+              <View className="flex-row items-center bg-zinc-50 rounded-xl px-4 py-3 border border-zinc-200">
+                <Ionicons name="search" size={18} color="#9ca3af" />
                 <TextInput
                   value={searchQuery}
                   onChangeText={setSearchQuery}
                   placeholder="Search stores, cities..."
                   placeholderTextColor="#9ca3af"
-                  className="flex-1 text-zinc-900 ml-3 text-base"
+                  className="flex-1 text-zinc-900 ml-3 text-sm"
                 />
                 {searchQuery.length > 0 && (
-                  <Pressable onPress={() => setSearchQuery('')} hitSlop={10}>
-                    <Ionicons name="close-circle" size={20} color="#9ca3af" />
+                  <Pressable onPress={() => setSearchQuery('')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                    <Ionicons name="close-circle" size={18} color="#9ca3af" />
                   </Pressable>
                 )}
               </View>
 
               {/* City Filter */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-4" contentContainerStyle={{ paddingRight: 6 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-3" contentContainerStyle={{ paddingRight: 6 }}>
                 {renderFilterChip('All Cities', !selectedCity, () => setSelectedCity(null))}
                 {cities.slice(0, 8).map((city) => (
                   <View key={city}>
@@ -619,9 +658,9 @@ export default function StoreLocatorScreen() {
               </ScrollView>
 
               {/* Results count */}
-              <View className="flex-row items-center justify-between mt-4">
-                <Text className="text-zinc-600 text-sm">
-                  <Text className="font-bold text-zinc-900">{filteredStores.length}</Text> stores found
+              <View className="flex-row items-center justify-between mt-3 pt-3 border-t border-zinc-100">
+                <Text className="text-zinc-500 text-xs">
+                  <Text className="font-bold text-zinc-800">{filteredStores.length}</Text> stores found
                 </Text>
                 {(searchQuery || selectedCity || selectedType) && (
                   <Pressable
@@ -630,8 +669,10 @@ export default function StoreLocatorScreen() {
                       setSelectedCity(null);
                       setSelectedType(null);
                     }}
+                    className="flex-row items-center"
                   >
-                    <Text className="text-emerald-600 font-semibold text-sm">Clear Filters</Text>
+                    <Ionicons name="close" size={12} color="#ad3132" />
+                    <Text className="text-red-600 font-semibold text-xs ml-0.5">Clear</Text>
                   </Pressable>
                 )}
               </View>
@@ -640,7 +681,7 @@ export default function StoreLocatorScreen() {
             {/* Store List State */}
             {isLoading ? (
               <View className="items-center justify-center" style={{ paddingVertical: 40 }}>
-                <ActivityIndicator size="large" color="#059669" />
+                <ActivityIndicator size="large" color="#ad3132" />
                 <Text className="text-zinc-500 text-sm mt-3">Loading stores...</Text>
               </View>
             ) : error ? (
@@ -648,9 +689,9 @@ export default function StoreLocatorScreen() {
                 <View className="w-16 h-16 bg-red-100 rounded-full items-center justify-center mb-4">
                   <Ionicons name="alert-circle" size={32} color="#dc2626" />
                 </View>
-                <Text className="text-zinc-800 font-bold text-lg">Failed to Load</Text>
+                <Text className="text-zinc-900 font-bold text-lg tracking-tight">Failed to Load</Text>
                 <Text className="text-zinc-500 text-sm text-center mt-1">Unable to fetch store data. Please try again.</Text>
-                <Pressable onPress={() => refetch()} className="mt-4 bg-emerald-600 px-6 py-3 rounded-xl">
+                <Pressable onPress={() => refetch()} className="mt-4 bg-red-700 px-6 py-3 rounded-xl">
                   <Text className="text-white font-semibold">Retry</Text>
                 </Pressable>
               </View>
@@ -659,7 +700,7 @@ export default function StoreLocatorScreen() {
                 <View className="w-16 h-16 bg-zinc-100 rounded-full items-center justify-center mb-4">
                   <Ionicons name="storefront-outline" size={32} color="#71717a" />
                 </View>
-                <Text className="text-zinc-800 font-bold text-lg">No Stores Found</Text>
+                <Text className="text-zinc-900 font-bold text-lg tracking-tight">No Stores Found</Text>
                 <Text className="text-zinc-500 text-sm text-center mt-1">Try adjusting your search or filters</Text>
               </View>
             ) : null}
@@ -673,27 +714,31 @@ export default function StoreLocatorScreen() {
                 colors={['#7c3aed', '#6d28d9']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={{ borderRadius: 20, padding: 20 }}
+                style={{ borderRadius: 20, padding: 18 }}
               >
-                <View className="flex-row items-center mb-2">
-                  <Ionicons name="help-circle" size={24} color="#fff" />
-                  <Text className="text-white font-bold text-lg ml-2">Need Help?</Text>
+                <View className="flex-row items-center mb-1.5">
+                  <View className="w-8 h-8 bg-white/20 rounded-lg items-center justify-center mr-3">
+                    <Ionicons name="help-circle" size={18} color="#fff" />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-white font-bold text-base">Need Help?</Text>
+                    <Text className="text-white/70 text-xs">Find the nearest store with our support team</Text>
+                  </View>
                 </View>
-                <Text className="text-white/80 text-sm">Our support team can help you find the nearest store</Text>
-                <View className="flex-row mt-4">
+                <View className="flex-row mt-3">
                   <Pressable
                     onPress={() => openUrl('tel:18001232031')}
-                    className="flex-1 bg-white py-3 rounded-xl flex-row items-center justify-center mr-3"
+                    className="flex-1 bg-white py-2.5 rounded-xl flex-row items-center justify-center mr-2"
                   >
-                    <Ionicons name="call" size={18} color="#7c3aed" />
-                    <Text className="text-violet-600 font-bold text-sm ml-2">Call Us</Text>
+                    <Ionicons name="call" size={16} color="#7c3aed" />
+                    <Text className="text-violet-600 font-bold text-xs ml-1.5">Call Us</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => openUrl('https://wa.me/918001232031')}
-                    className="flex-1 bg-white py-3 rounded-xl flex-row items-center justify-center"
+                    className="flex-1 bg-white py-2.5 rounded-xl flex-row items-center justify-center"
                   >
-                    <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
-                    <Text className="text-green-600 font-bold text-sm ml-2">WhatsApp</Text>
+                    <Ionicons name="logo-whatsapp" size={16} color="#25D366" />
+                    <Text className="text-green-600 font-bold text-xs ml-1.5">WhatsApp</Text>
                   </Pressable>
                 </View>
               </LinearGradient>

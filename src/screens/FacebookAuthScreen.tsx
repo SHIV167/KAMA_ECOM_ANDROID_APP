@@ -90,7 +90,7 @@ export default function FacebookAuthScreen() {
   return (
     <SafeAreaView className="flex-1 bg-white">
       <View className="flex-row items-center px-4 py-3 border-b border-zinc-200">
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
+        <Pressable onPress={() => navigation.goBack()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <Ionicons name="close" size={24} color="#3f3f46" />
         </Pressable>
         <Text className="flex-1 text-center text-lg font-semibold text-zinc-900 mr-8">

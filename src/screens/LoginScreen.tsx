@@ -687,7 +687,7 @@ export default function LoginScreen() {
                         secureTextEntry={!showPassword}
                         style={{ flex: 1, paddingVertical: 16, paddingLeft: 12, fontSize: 15, color: '#111827' }}
                       />
-                      <Pressable onPress={() => setShowPassword((p) => !p)} hitSlop={12}>
+                      <Pressable onPress={() => setShowPassword((p) => !p)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
                         <Ionicons name={showPassword ? 'eye-off' : 'eye'} size={20} color="#9ca3af" />
                       </Pressable>
                     </View>
@@ -725,7 +725,7 @@ export default function LoginScreen() {
                           setOtpLoginSent(false);
                           setOtpLoginCode('');
                         }}
-                        hitSlop={12}
+                        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                       >
                         <Ionicons name="arrow-back" size={20} color="#6b7280" />
                       </Pressable>
@@ -754,7 +754,7 @@ export default function LoginScreen() {
                       setOtpLoginContact('');
                     }}
                     style={{ alignSelf: 'flex-start', marginBottom: 20 }}
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
                     <Text style={{ color: '#b91c1c', fontWeight: '700', fontSize: 14 }}>
                       {otpLoginMode ? 'Login with Password' : 'Login with OTP'}
@@ -787,7 +787,7 @@ export default function LoginScreen() {
                         secureTextEntry={!showConfirmPassword}
                         style={{ flex: 1, paddingVertical: 16, paddingLeft: 12, fontSize: 15, color: '#111827' }}
                       />
-                      <Pressable onPress={() => setShowConfirmPassword((p) => !p)} hitSlop={12}>
+                      <Pressable onPress={() => setShowConfirmPassword((p) => !p)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
                         <Ionicons name={showConfirmPassword ? 'eye-off' : 'eye'} size={20} color="#9ca3af" />
                       </Pressable>
                     </View>

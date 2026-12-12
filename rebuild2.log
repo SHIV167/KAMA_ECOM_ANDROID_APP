@@ -1,0 +1,6 @@
+env: load .env
+env: export EXPO_PUBLIC_API_URL EXPO_PUBLIC_API_URL_HOST EXPO_PUBLIC_GOOGLE_EXPO_CLIENT_ID EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID EXPO_PROJECT_ID EXPO_PUBLIC_DEEP_LINK_SCHEME
+› Opening emulator Small_Phone
+CommandError: Failed to get properties for device (emulator-5554): Command failed: C:\Users\SHIVJHA\AppData\Local\Android\Sdk/platform-tools/adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+Terminate batch job (Y/N)? 
+^C

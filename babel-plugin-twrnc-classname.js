@@ -1,7 +1,11 @@
 /**
  * Babel plugin to transform className to style using twrnc
- * Converts: <View className="flex-1 bg-white p-4">
- * To: <View style={tw.style('flex-1 bg-white p-4')}>
+ * Converts: <View className="flex-1 bg-white p-4" style={{ height: 56 }}>
+ * To: <View style={globalThis.tw.style('flex-1 bg-white p-4', { height: 56 })}>
+ *
+ * IMPORTANT: Merges with existing style prop instead of replacing it.
+ * Uses globalThis.tw instead of bare tw because in Hermes release bundles,
+ * each module has its own scope and bare 'tw' resolves to undefined.
  */
 module.exports = function ({ types: t }) {
   return {
@@ -12,35 +16,62 @@ module.exports = function ({ types: t }) {
         const classNameAttr = attributes.find(
           attr => t.isJSXAttribute(attr) && attr.name.name === 'className'
         );
-        
+
         if (!classNameAttr) return;
-        
+
         const value = classNameAttr.value;
         if (!value) {
-          // Remove empty className
           path.node.attributes = attributes.filter(attr => attr !== classNameAttr);
           return;
         }
-        
-        let styleExpr;
-        
+
+        let twStyleArgs = [];
+
         if (t.isStringLiteral(value)) {
-          // className="flex-1" -> style={tw.style('flex-1')}
-          styleExpr = t.callExpression(
-            t.memberExpression(t.identifier('tw'), t.identifier('style')),
-            [t.stringLiteral(value.value)]
-          );
+          twStyleArgs.push(t.stringLiteral(value.value));
         } else if (t.isJSXExpressionContainer(value)) {
-          // className={cond ? 'a' : 'b'} -> style={tw.style(cond ? 'a' : 'b')}
-          styleExpr = t.callExpression(
-            t.memberExpression(t.identifier('tw'), t.identifier('style')),
-            [value.expression]
+          // Wrap dynamic expressions in a safe fallback to prevent
+          // str.trim crash when className evaluates to undefined/null/number
+          const expr = value.expression;
+          const safeExpr = t.callExpression(
+            t.identifier('String'),
+            [t.logicalExpression('??', expr, t.stringLiteral(''))]
           );
+          twStyleArgs.push(safeExpr);
         } else {
           return;
         }
-        
-        // Replace className with style
+
+        // Find existing style attribute
+        const styleAttr = attributes.find(
+          attr => t.isJSXAttribute(attr) && attr.name.name === 'style'
+        );
+
+        if (styleAttr && styleAttr.value) {
+          // Merge: tw.style('className', existingStyle)
+          let existingStyleExpr;
+          if (t.isJSXExpressionContainer(styleAttr.value)) {
+            existingStyleExpr = styleAttr.value.expression;
+          } else {
+            existingStyleExpr = styleAttr.value;
+          }
+          twStyleArgs.push(existingStyleExpr);
+          // Remove old style attr
+          path.node.attributes = attributes.filter(attr => attr !== styleAttr);
+        }
+
+        // Use globalThis.tw instead of bare tw — in Hermes release bundles,
+        // bare 'tw' is undefined because each module has its own scope.
+        // globalThis.tw is set in index.ts at app startup.
+        const styleExpr = t.callExpression(
+          t.memberExpression(
+            t.memberExpression(t.identifier('globalThis'), t.identifier('tw')),
+            t.identifier('style')
+          ),
+          twStyleArgs
+        );
+
+        // Replace className with merged style
         classNameAttr.name = t.jsxIdentifier('style');
         classNameAttr.value = t.jsxExpressionContainer(styleExpr);
       },

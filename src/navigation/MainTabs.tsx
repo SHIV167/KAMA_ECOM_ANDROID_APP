@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   ToastAndroid,
   Platform,
   Alert,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,15 +20,18 @@ import HomeScreen from '../screens/HomeScreen';
 import CategoriesScreen from '../screens/CategoriesScreen';
 import CartScreen from '../screens/CartScreen';
 import AccountScreen from '../screens/AccountScreen';
+import LiveChatScreen from '../screens/LiveChatScreen';
 import BlogsScreen from '../screens/BlogsScreen';
 import MobileHeader from '../components/MobileHeader';
 import { RootState } from '../store';
+import { apiRequest } from '../lib/api';
 
 export type MainTabParamList = {
   Home: undefined;
   Categories: undefined;
   Cart: undefined;
   Account: undefined;
+  LiveChat: undefined;
   Blogs: undefined;
 };
 
@@ -38,12 +41,70 @@ function CustomTabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
   const cartItems = useSelector((s: RootState) => s.cart.items);
   const cartCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
-  const { width } = Dimensions.get('window');
+  const { width: screenWidth } = useWindowDimensions();
+  const [chatOnline, setChatOnline] = useState(true);
+
+  // Responsive breakpoints
+  const isTablet = screenWidth >= 768;
+  const isLargeTablet = screenWidth >= 1024;
+  const scale = isTablet ? Math.min(screenWidth / 375, 1.3) : screenWidth / 375;
+
+  // Cap visible tab bar width on tablet — keeps icons properly grouped instead
+  // of spreading edge-to-edge. The colored background still spans full width.
+  const tabBarMaxWidth = isLargeTablet ? 720 : isTablet ? 600 : screenWidth;
+  const width = Math.min(screenWidth, tabBarMaxWidth);
+
+  // Responsive dimensions
+  const notchWidth = 60 * scale;
+  const notchCurve = 30 * scale;
+  const notchHeight = 45 * scale;
+  const tabBarHeight = 65 * scale;
+  const backgroundHeight = 90 * scale;
+  const notchCenterX = screenWidth / 2;
+
+  const iconCircleSize = 35 * scale;
+  const redCircleSize = 45 * scale;
+  const centerGap = 70 * scale;
+  const centerButtonOffset = 27 * scale;
+  const centerButtonMargin = redCircleSize / 2;
+
+  // Fetch chat business hours to show correct status dot
+  useEffect(() => {
+    const checkOnline = async () => {
+      try {
+        const data = await apiRequest<any>('GET', '/api/chat/bot-config', undefined, { auth: false });
+        if (data.success && data.config?.businessHours) {
+          const bh = data.config.businessHours;
+          if (!bh.enabled) { setChatOnline(true); return; }
+          const now = new Date();
+          const day = now.getDay();
+          if (!bh.days.includes(day)) { setChatOnline(false); return; }
+          const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          setChatOnline(currentTime >= bh.start && currentTime <= bh.end);
+        }
+      } catch {
+        setChatOnline(true); // default to online on error
+      }
+    };
+    checkOnline();
+    const interval = setInterval(checkOnline, 60000); // recheck every minute
+    return () => clearInterval(interval);
+  }, []);
+
+  // Blinking dot animation for live chat status
+  const blinkAnim = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(blinkAnim, { toValue: 0.3, duration: 800, useNativeDriver: true }),
+        Animated.timing(blinkAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+      ])
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [blinkAnim]);
 
   const cartIconAnim = useRef(new Animated.Value(1)).current;
-
-  const tabBarHeight = 65;
-  const notchCenterX = width / 2;
 
   useEffect(() => {
     const pulse = Animated.loop(
@@ -81,17 +142,17 @@ function CustomTabBar({ state, navigation }: any) {
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom || 8 }]}>
 
-      {/* 🔥 PERFECT NOTCH BACKGROUND */}
-      <View style={styles.tabBarBackground}>
-        <Svg width={width} height={90}>
+      {/* 🔥 PERFECT NOTCH BACKGROUND — full width on all devices */}
+      <View style={[styles.tabBarBackground, { height: backgroundHeight }]}>
+        <Svg width={screenWidth} height={backgroundHeight}>
           <Path
             d={`
               M0 0
-              H${notchCenterX - 60}
-              C${notchCenterX - 30} 0, ${notchCenterX - 30} 45, ${notchCenterX} 45
-              C${notchCenterX + 30} 45, ${notchCenterX + 30} 0, ${notchCenterX + 60} 0
-              H${width}
-              V90
+              H${notchCenterX - notchWidth}
+              C${notchCenterX - notchCurve} 0, ${notchCenterX - notchCurve} ${notchHeight}, ${notchCenterX} ${notchHeight}
+              C${notchCenterX + notchCurve} ${notchHeight}, ${notchCenterX + notchCurve} 0, ${notchCenterX + notchWidth} 0
+              H${screenWidth}
+              V${backgroundHeight}
               H0
               Z
             `}
@@ -101,46 +162,65 @@ function CustomTabBar({ state, navigation }: any) {
       </View>
 
       {/* 🔴 CENTER BUTTON */}
-      <Pressable onPress={handleCartPress} style={styles.centerButton}>
-        <View style={[styles.redCircle]}>
-          <Ionicons name="cart" size={30} color="#fff" />
+      <Pressable onPress={handleCartPress} style={[styles.centerButton, { top: -centerButtonOffset, marginLeft: -centerButtonMargin }]}>
+        <View style={[styles.redCircle, { width: redCircleSize, height: redCircleSize, borderRadius: redCircleSize * 0.72 }]}>
+          <Ionicons name="cart" size={30 * scale} color="#fff" />
         </View>
 
         {cartCount >= 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{cartCount}</Text>
+          <View style={[styles.badge, { top: -10 * scale, right: -5 * scale }]}>
+            <Text style={[styles.badgeText, { fontSize: 14 * scale }]}>{cartCount}</Text>
           </View>
         )}
       </Pressable>
 
-      {/* MENU */}
-      <View style={styles.tabBar}>
+      {/* MENU — capped width, centered on tablet for proper alignment */}
+      <View
+        style={[
+          styles.tabBar,
+          {
+            height: tabBarHeight,
+            width,
+            alignSelf: 'center',
+            paddingHorizontal: isTablet ? 24 : 0,
+          },
+        ]}
+      >
         <TabItem
           label="Home"
           icon="home"
           active={currentRoute === 'Home'}
           onPress={() => navigation.navigate('Home')}
+          scale={scale}
         />
         <TabItem
           label="Categories"
           icon="grid"
           active={currentRoute === 'Categories'}
           onPress={() => navigation.navigate('Categories')}
+          scale={scale}
         />
 
-        <View style={{ width: 70 }} />
+        <View style={{ width: centerGap }} />
 
         <TabItem
           label="Account"
           icon="person"
           active={currentRoute === 'Account'}
           onPress={() => navigation.navigate('Account')}
+          scale={scale}
         />
         <TabItem
-          label="Blogs"
-          icon="newspaper"
-          active={currentRoute === 'Blogs'}
-          onPress={() => navigation.navigate('Blogs')}
+          label="Chat"
+          icon="chatbubble-ellipses"
+          active={currentRoute === 'LiveChat'}
+          onPress={() => navigation.navigate('LiveChat')}
+          statusDot={
+            <Animated.View style={{ opacity: blinkAnim }}>
+              <View style={[styles.statusDot, { backgroundColor: chatOnline ? '#34d399' : '#ef4444', width: 10 * scale, height: 10 * scale }]} />
+            </Animated.View>
+          }
+          scale={scale}
         />
       </View>
     </View>
@@ -148,7 +228,7 @@ function CustomTabBar({ state, navigation }: any) {
 }
 
 /* 🔹 TAB ITEM COMPONENT */
-const TabItem = ({ label, icon, active, onPress }: any) => {
+const TabItem = ({ label, icon, active, onPress, statusDot, scale = 1 }: any) => {
   const animatedValue = useRef(new Animated.Value(active ? 1 : 0)).current;
 
   useEffect(() => {
@@ -161,10 +241,10 @@ const TabItem = ({ label, icon, active, onPress }: any) => {
 
   const translateY = animatedValue.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -10],
+    outputRange: [0, -10 * scale],
   });
 
-  const scale = animatedValue.interpolate({
+  const scaleAnim = animatedValue.interpolate({
     inputRange: [0, 1],
     outputRange: [1, 1.1],
   });
@@ -179,26 +259,38 @@ const TabItem = ({ label, icon, active, onPress }: any) => {
     outputRange: ['#ddd', '#ad3132'],
   });
 
+  const iconCircleSize = 35 * scale;
+  const iconSize = 20 * scale;
+  const labelFontSize = 11 * scale;
+
   return (
     <Pressable onPress={onPress} style={styles.tabItem}>
       <Animated.View
         style={[
           styles.iconCircle,
           {
+            width: iconCircleSize,
+            height: iconCircleSize,
+            borderRadius: iconCircleSize / 2,
             backgroundColor,
             borderColor,
-            transform: [{ translateY }, { scale }],
+            transform: [{ translateY }, { scale: scaleAnim }],
             elevation: active ? 8 : 0,
           },
         ]}
       >
         <Ionicons
           name={active ? icon : `${icon}-outline`}
-          size={20}
+          size={iconSize}
           color={active ? '#fff' : '#ffffffff'}
         />
+        {statusDot && (
+          <View style={styles.statusDotWrap}>
+            {statusDot}
+          </View>
+        )}
       </Animated.View>
-      <Text style={[styles.tabLabel, { color: active ? '#ffffffff' : '#ffffffff' }]}>
+      <Text style={[styles.tabLabel, { color: active ? '#ffffffff' : '#ffffffff', fontSize: labelFontSize }]}>
         {label}
       </Text>
     </Pressable>
@@ -217,12 +309,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     width: '100%',
-    height: 90,
   },
 
   tabBar: {
     flexDirection: 'row',
-    height: 65,
     alignItems: 'center',
     justifyContent: 'space-around',
   },
@@ -233,14 +323,10 @@ const styles = StyleSheet.create({
   },
 
   tabLabel: {
-    fontSize: 11,
     marginTop: 4,
   },
 
   iconCircle: {
-    width: 35,
-    height: 35,
-    borderRadius: 20,
     borderWidth: 2,
     borderColor: '#ddd',
     alignItems: 'center',
@@ -248,29 +334,20 @@ const styles = StyleSheet.create({
   },
 
   activeCircle: {
-    width: 35,
-    height: 35,
-    borderRadius: 20,
     backgroundColor: '#ad3132',
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 8,
-    transform: [{ translateY: -10 }],
   },
 
   centerButton: {
     position: 'absolute',
-    top: -27,
-    left: '53%',
-    transform: [{ translateX: -35 }],
+    left: '50%',
     alignItems: 'center',
     zIndex: 10,
   },
 
   redCircle: {
-    width: 45,
-    height: 45,
-    borderRadius: 32.5,
     backgroundColor: '#ad3132',
     alignItems: 'center',
     justifyContent: 'center',
@@ -279,17 +356,26 @@ const styles = StyleSheet.create({
 
   badge: {
     position: 'absolute',
-    top: -10,
-    right: -5,
     backgroundColor: '#000000ff',
     borderRadius: 15,
     paddingHorizontal: 5,
   },
 
   badgeText: {
-    fontSize: 14,
     fontWeight: 'bold',
     color: '#ffffffff',
+  },
+
+  statusDotWrap: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+  },
+
+  statusDot: {
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#fff',
   },
 });
 
@@ -300,14 +386,15 @@ function MainTabs() {
   return (
     <Tab.Navigator
       tabBar={(props) => <CustomTabBar {...props} />}
-      screenOptions={({ route }: any) => ({
-        header: () => <MobileHeader title={route.name} />,
-      })}
+      screenOptions={{
+        headerShown: false,
+      }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Categories" component={CategoriesScreen} />
       <Tab.Screen name="Cart" component={CartScreen} />
       <Tab.Screen name="Account" component={AccountScreen} />
+      <Tab.Screen name="LiveChat" component={LiveChatScreen} />
       <Tab.Screen name="Blogs" component={BlogsScreen} />
     </Tab.Navigator>
   );

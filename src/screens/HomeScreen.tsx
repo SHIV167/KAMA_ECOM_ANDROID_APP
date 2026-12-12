@@ -21,6 +21,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { apiRequest } from '../lib/api';
 import MobileHeader from '../components/MobileHeader';
 import ToastNotification, { useNotifications } from '../components/NotificationToast';
+import {
+  SkeletonBanner,
+  SkeletonCategoryGrid,
+  SkeletonFeaturedProduct,
+  SkeletonProductMini,
+  SkeletonVideoCard,
+  SkeletonTestimonial,
+  SkeletonBlogCard,
+  SkeletonExploreCard,
+  SkeletonSectionHeader,
+  SkeletonHomeScreen,
+} from '../components/SkeletonLoader';
 import { useDispatch, useSelector } from 'react-redux';
 import { addToCart } from '../store/slices/cartSlice';
 import Constants from 'expo-constants';
@@ -160,7 +172,8 @@ function toAbsoluteUrl(url?: unknown): string | undefined {
   if (typeof url === 'string') {
     const trimmed = url.trim();
     if (!trimmed) return undefined;
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+    if (trimmed.startsWith('https://')) return trimmed;
+    if (trimmed.startsWith('http://')) return trimmed.replace(/^http:\/\//, 'https://');
     if (trimmed.startsWith('//')) return `https:${trimmed}`;
 
     // Handle scheme-less absolute URLs (common for CDN links stored without protocol)
@@ -310,7 +323,7 @@ function FeaturedGridCard(props: {
                     shadowOffset: { width: 0, height: 3 },
                     elevation: 4,
                   }}
-                  hitSlop={10}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
                   <Ionicons name="play" size={22} color="#b91c1c" style={{ marginLeft: 2 }} />
                 </Pressable>
@@ -487,7 +500,7 @@ function ProductCardMini(props: {
                       shadowOffset: { width: 0, height: 2 },
                       elevation: 3,
                     }}
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
                     <Ionicons name="play" size={18} color="#b91c1c" style={{ marginLeft: 2 }} />
                   </Pressable>
@@ -562,7 +575,7 @@ function ProductCardMini(props: {
               flexDirection: 'row',
               justifyContent: 'center',
             }}
-            hitSlop={10}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             {adding ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -687,6 +700,7 @@ async function probeVideoUrl(url: string): Promise<'ok' | 'blocked'> {
 function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizontalPadding: number }) {
   const [playing, setPlaying] = useState(false);
   const [access, setAccess] = useState<'unknown' | 'ok' | 'blocked'>('unknown');
+  const [imageLoadError, setImageLoadError] = useState(false);
   const poster = toAbsoluteUrl(props.item.thumbnailUrl);
 
   useEffect(() => {
@@ -710,29 +724,7 @@ function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizont
     };
   }, [props.item.videoUrl]);
 
-  // Pause when not visible
-  const handlePress = async () => {
-    const url = String(props.item.videoUrl || '').trim();
-    if (!url) return;
-
-    const ensureAccess = async (): Promise<'ok' | 'blocked'> => {
-      if (access === 'ok' || access === 'blocked') return access;
-      try {
-        const next = await probeVideoUrl(url);
-        setAccess(next);
-        return next;
-      } catch {
-        setAccess('blocked');
-        return 'blocked';
-      }
-    };
-
-    const result = await ensureAccess();
-    if (result === 'blocked') {
-      Linking.openURL(url);
-      return;
-    }
-
+  const handlePress = () => {
     setPlaying((prev) => !prev);
   };
 
@@ -745,23 +737,31 @@ function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizont
           position: 'relative',
         }}
       >
-        {!playing || access !== 'ok' ? (
+        {!playing ? (
           <View style={{ width: '100%', height: 480, backgroundColor: '#000' }} />
         ) : (
           <InlineVideo url={String(props.item.videoUrl || '')} height={480} />
         )}
         
         {/* Poster image when not playing */}
-        {!playing && poster ? (
+        {!playing && poster && !imageLoadError ? (
           <Image
             source={{ uri: poster }}
             style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 480 }}
             resizeMode="cover"
-            pointerEvents="none"
             onError={(e) => {
               console.log('[HomeScreen][VideoCarouselCard] poster load error:', poster, (e as any)?.nativeEvent);
+              setImageLoadError(true);
             }}
           />
+        ) : null}
+
+        {/* Fallback placeholder when poster fails or missing */}
+        {!playing && (!poster || imageLoadError) ? (
+          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1a1a1a' }}>
+            <Ionicons name="image-outline" size={48} color="#555" />
+            <Text style={{ color: '#888', fontSize: 12, marginTop: 8 }}>Preview unavailable</Text>
+          </View>
         ) : null}
         
         {/* Play button overlay when not playing */}
@@ -822,6 +822,7 @@ function VideoCarouselCard(props: { item: HomeVideo; cardWidth: number; horizont
 function ExploreVideoCard(props: { item: ExploreItem; cardWidth: number; horizontalPadding: number }) {
   const [playing, setPlaying] = useState(false);
   const [access, setAccess] = useState<'unknown' | 'ok' | 'blocked'>('unknown');
+  const [imageLoadError, setImageLoadError] = useState(false);
   const poster = toAbsoluteUrl(props.item.thumbnailUrl);
 
   useEffect(() => {
@@ -844,28 +845,7 @@ function ExploreVideoCard(props: { item: ExploreItem; cardWidth: number; horizon
     };
   }, [props.item.videoUrl]);
 
-  const handlePress = async () => {
-    const url = String(props.item.videoUrl || '').trim();
-    if (!url) return;
-
-    const ensureAccess = async (): Promise<'ok' | 'blocked'> => {
-      if (access === 'ok' || access === 'blocked') return access;
-      try {
-        const next = await probeVideoUrl(url);
-        setAccess(next);
-        return next;
-      } catch {
-        setAccess('blocked');
-        return 'blocked';
-      }
-    };
-
-    const result = await ensureAccess();
-    if (result === 'blocked') {
-      Linking.openURL(url);
-      return;
-    }
-
+  const handlePress = () => {
     setPlaying((prev) => !prev);
   };
 
@@ -878,23 +858,31 @@ function ExploreVideoCard(props: { item: ExploreItem; cardWidth: number; horizon
         }}
       >
         <View style={{ position: 'relative' }}>
-          {!playing || access !== 'ok' ? (
+          {!playing ? (
             <View style={{ width: '100%', height: 380, backgroundColor: '#000' }} />
           ) : (
             <InlineVideo url={String(props.item.videoUrl || '')} height={380} />
           )}
-          {!playing && poster ? (
+          {!playing && poster && !imageLoadError ? (
             <Image
               source={{ uri: poster }}
               style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: 380 }}
               resizeMode="cover"
-              pointerEvents="none"
               onError={(e) => {
                 console.log('[HomeScreen][ExploreVideoCard] poster load error:', poster, (e as any)?.nativeEvent);
+                setImageLoadError(true);
               }}
             />
           ) : null}
-          
+
+          {/* Fallback placeholder when poster fails or missing */}
+          {!playing && (!poster || imageLoadError) ? (
+            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1a1a1a' }}>
+              <Ionicons name="image-outline" size={40} color="#555" />
+              <Text style={{ color: '#888', fontSize: 11, marginTop: 6 }}>Preview unavailable</Text>
+            </View>
+          ) : null}
+
           {/* Play button overlay */}
           {!playing ? (
             <View
@@ -959,7 +947,7 @@ function SectionHeader(props: { title: string; actionText?: string; onActionPres
     <View className="flex-row items-center justify-between px-4 mt-8 mb-4">
       <Text className="text-xl font-semibold text-zinc-900">{props.title}</Text>
       {props.actionText ? (
-        <Pressable onPress={props.onActionPress} hitSlop={10}>
+        <Pressable onPress={props.onActionPress} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Text className="text-sm font-medium text-zinc-700">{props.actionText}</Text>
         </Pressable>
       ) : null}
@@ -1000,7 +988,7 @@ function ArrowButton({
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={10}
+      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       style={{
         width: 36,
         height: 36,
@@ -1107,9 +1095,27 @@ export default function HomeScreen() {
   const categoryRef = useRef<FlatList<Category>>(null);
   const [categoryIndex, setCategoryIndex] = useState(0);
 
-  const screenWidth = Dimensions.get('window').width;
+  const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
   const popupFold = useRef(new Animated.Value(0)).current;
   const isFocused = useIsFocused();
+
+  // Responsive scaling factor based on screen width
+  const isTablet = screenWidth >= 768;
+  const isLargeTablet = screenWidth >= 1024;
+  const scale = isTablet ? Math.min(screenWidth / 375, 1.3) : screenWidth / 375;
+
+  // Max content width for tablets to prevent content from being too wide
+  const maxContentWidth = isLargeTablet ? 1100 : isTablet ? 900 : screenWidth;
+  const contentWidth = Math.min(screenWidth, maxContentWidth);
+  const contentScale = contentWidth / screenWidth;
+
+  // Responsive product card grid: 1 col phone, 2 col tablet, 3 col large tablet
+  const productCardsPerView = isLargeTablet ? 3 : isTablet ? 2 : 1;
+  const productCardGap = 12 * scale;
+  const productCardWidth =
+    productCardsPerView > 1
+      ? (contentWidth - productCardGap * (productCardsPerView + 1)) / productCardsPerView
+      : contentWidth;
 
   const closeHomePopup = useCallback(() => {
     Animated.timing(popupFold, {
@@ -1128,30 +1134,32 @@ export default function HomeScreen() {
     closeHomePopup();
   }, [closeHomePopup]);
 
-  const sliderStep = screenWidth;
-  const fullWidthStep = screenWidth;
-  const kumkumadiSlider = useArrowSlider<Product>(sliderStep);
-  const newLaunchSlider = useArrowSlider<Product>(fullWidthStep);
-  const tabSlider = useArrowSlider<Product>(fullWidthStep);
+  const sliderStep = contentWidth;
+  const fullWidthStep = contentWidth;
+  // Product card slider steps one card at a time so users can browse the responsive grid
+  const productSliderStep = productCardsPerView > 1 ? productCardWidth + productCardGap : contentWidth;
+  const kumkumadiSlider = useArrowSlider<Product>(productSliderStep);
+  const newLaunchSlider = useArrowSlider<Product>(productSliderStep);
+  const tabSlider = useArrowSlider<Product>(productSliderStep);
   const testimonialsSlider = useArrowSlider<Testimonial>(fullWidthStep);
   const blogsSlider = useArrowSlider<Blog>(fullWidthStep);
   const exploreSlider = useArrowSlider<ExploreItem>(fullWidthStep);
 
-  const singleCardWidth = Math.max(280, screenWidth - 64);
+  const singleCardWidth = Math.max(280 * scale, contentWidth - 64 * scale);
 
   const fullWidthCardPitch = fullWidthStep;
-  const largeCardOuterWidth = screenWidth;
-  const largeCardInnerPadding = 16;
-  const largeCardWidth = screenWidth - largeCardInnerPadding * 2;
-  const twoUpPagePadding = 16;
-  const twoUpCardGap = 12;
-  const twoUpCardWidth = (screenWidth - twoUpPagePadding * 2 - twoUpCardGap) / 2;
+  const largeCardOuterWidth = contentWidth;
+  const largeCardInnerPadding = 16 * scale;
+  const largeCardWidth = contentWidth - largeCardInnerPadding * 2;
+  const twoUpPagePadding = 16 * scale;
+  const twoUpCardGap = 12 * scale;
+  const twoUpCardWidth = (contentWidth - twoUpPagePadding * 2 - twoUpCardGap) / 2;
   const arrowOverlayStyle = {
     position: 'absolute' as const,
-    left: 12,
-    right: 12,
+    left: 12 * scale,
+    right: 12 * scale,
     top: '50%' as const,
-    marginTop: -18,
+    marginTop: -18 * scale,
     flexDirection: 'row' as const,
     justifyContent: 'space-between' as const,
     alignItems: 'center' as const,
@@ -1423,6 +1431,12 @@ export default function HomeScreen() {
     if (!Number.isNaN(idx)) setBannerIndex(idx);
   };
 
+  const isHomeLoading = isBannersLoading || isCategoriesLoading || isFeaturedLoading;
+
+  if (isHomeLoading) {
+    return <SkeletonHomeScreen />;
+  }
+
   return (
     <>
       {/* Notification Toast */}
@@ -1434,6 +1448,9 @@ export default function HomeScreen() {
           onPress={handleNotificationPress}
         />
       )}
+
+      <MobileHeader />
+
       <Modal
         visible={homePopupVisible}
         transparent
@@ -1470,7 +1487,7 @@ export default function HomeScreen() {
                 <View className="absolute right-3 top-3 z-10">
                   <Pressable
                     onPress={dismissHomePopup}
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}
                   >
                     <Ionicons name="close" size={18} color="#fff" />
@@ -1508,11 +1525,9 @@ export default function HomeScreen() {
 
         <View className="mt-0">
         {isBannersLoading ? (
-          <View style={{ height: HERO_HEIGHT }} className="items-center justify-center">
-            <ActivityIndicator />
-          </View>
+          <SkeletonBanner height={HERO_HEIGHT * scale} />
         ) : bannerItems.length > 0 ? (
-          <View>
+          <View style={{ alignItems: 'center' }}>
             <FlatList
               ref={bannerRef}
               data={bannerItems}
@@ -1522,12 +1537,12 @@ export default function HomeScreen() {
               showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={onBannerMomentumEnd}
               onScrollToIndexFailed={() => {}}
-              getItemLayout={(_, index) => ({ length: screenWidth, offset: screenWidth * index, index })}
+              getItemLayout={(_, index) => ({ length: contentWidth, offset: contentWidth * index, index })}
               renderItem={({ item }) => (
-                <View style={{ width:  screenWidth }}>
+                <View style={{ width: contentWidth }}>
                   <Image
                     source={{ uri: item.imageUrl! }}
-                    style={{ width: screenWidth, height: HERO_HEIGHT }}
+                    style={{ width: contentWidth, height: HERO_HEIGHT * scale }}
                     resizeMode="cover"
                     onError={(e) => console.log('Image load error for banner:', item.imageUrl, e.nativeEvent.error)}
                   />
@@ -1538,11 +1553,13 @@ export default function HomeScreen() {
               {bannerItems.map((_, idx) => (
                 <View
                   key={idx}
-                  className={
-                    idx === bannerIndex
-                      ? 'w-2 h-2 rounded-full bg-[#A72B1D] mx-1'
-                      : 'w-2 h-2 rounded-full bg-zinc-300 mx-1'
-                  }
+                  style={{
+                    width: 8 * scale,
+                    height: 8 * scale,
+                    borderRadius: 4 * scale,
+                    backgroundColor: idx === bannerIndex ? '#A72B1D' : '#d4d4d8',
+                    marginHorizontal: 4 * scale,
+                  }}
                 />
               ))}
             </View>
@@ -1559,7 +1576,7 @@ export default function HomeScreen() {
               overflow: 'hidden',
               backgroundColor: '#7c3aed',
             }}
-            hitSlop={10}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <LinearGradient
               colors={['#7c3aed', '#4f46e5', '#6366f1']}
@@ -1621,7 +1638,7 @@ export default function HomeScreen() {
                   <Pressable 
                     onPress={() => navigation.navigate('SpinWeb', { campaignId: String(activeCampaign._id) })}
                     style={{ marginTop: 16, alignSelf: 'flex-start' }}
-                    hitSlop={10}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
                     <LinearGradient
                       colors={['#fbbf24', '#f59e0b']}
@@ -1687,9 +1704,7 @@ export default function HomeScreen() {
       </View>
 
       {isCategoriesLoading ? (
-        <View className="h-28 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonCategoryGrid />
       ) : (
         <View className="px-4">
           <FlatList
@@ -1755,9 +1770,7 @@ export default function HomeScreen() {
       <SectionHeader title="Featured Ayurvedic Products" />
 
       {isFeaturedLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonFeaturedProduct />
       ) : (
         <View className="px-4">
           {featuredProducts.map((p) => {
@@ -1831,7 +1844,7 @@ export default function HomeScreen() {
                     justifyContent: 'center',
                     marginTop: 12,
                   }}
-                  hitSlop={10}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
                   {(() => {
                     const state = addStates[key];
@@ -1855,9 +1868,7 @@ export default function HomeScreen() {
       <SectionHeader title={kumkumadiCollection?.name || 'Kumkumadi Collection'} actionText="VIEW ALL" />
 
       {isKumkumadiLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonProductMini />
       ) : kumkumadiProducts.length === 0 ? (
         <View className="px-4">
           <View className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
@@ -1866,95 +1877,18 @@ export default function HomeScreen() {
           </View>
         </View>
       ) : (
-        <View className="relative">
-          <FlatList
-            ref={kumkumadiSlider.ref}
-            data={kumkumadiProducts}
-            keyExtractor={(item) => item._id || item.id || item.slug}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={kumkumadiSlider.onScroll}
-            renderItem={({ item }) => (
-              <View style={{ width: screenWidth }}>
-                <ProductCardMini
-                  product={item}
-                  containerClassName="w-full"
-                  containerStyle={{ width: '100%', marginRight: 0 }}
-                  onPress={() => {
-                    const navId = item.slug || item._id || item.id;
-                    if (navId) {
-                      navigation.navigate('ProductDetails', { idOrSlug: String(navId) });
-                    }
-                  }}
-                  promoEndTime={
-                    promoEndTimeByKey[String(item._id || item.id || '')] ||
-                    promoEndTimeByKey[String(item.slug || '')] ||
-                    undefined
-                  }
-                  onAddToCart={item.stock !== undefined && item.stock <= 0 ? undefined : () => {
-                    playAddToCartSound();
-                    dispatch(
-                      addToCart({
-                        id: String(item._id || item.id || item.slug),
-                        name: item.name,
-                        price: item.discountedPrice ?? item.price,
-                        originalPrice: item.price,
-                        discountedPrice: item.discountedPrice ?? null,
-                        imageUrl: toAbsoluteUrl(item.imageUrl || item.images?.[0]),
-                        qty: 1,
-                      })
-                    );
-                  }}
-                />
-              </View>
-            )}
-          />
-          {/* Arrows centered on image */}
-          {kumkumadiProducts.length > 1 ? (
-            <>
-              <Pressable 
-                onPress={kumkumadiSlider.scrollPrev} 
-                hitSlop={10}
-                style={{ position: 'absolute', left: 8, top: 220 - 20, zIndex: 10 }}
-              >
-                <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
-                  <Ionicons name="chevron-back" size={22} color="#111" />
-                </View>
-              </Pressable>
-              <Pressable 
-                onPress={kumkumadiSlider.scrollNext} 
-                hitSlop={10}
-                style={{ position: 'absolute', right: 8, top: 220 - 20, zIndex: 10 }}
-              >
-                <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
-                  <Ionicons name="chevron-forward" size={22} color="#111" />
-                </View>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
-      )}
-
-      <SectionHeader title="New Launches" actionText="VIEW ALL" />
-
-      {isNewLaunchesLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
-      ) : (
-        <View className="relative">
-          <FlatList
-            ref={newLaunchSlider.ref}
-            data={newLaunches}
-            keyExtractor={(item) => String(item._id || item.id || item.slug)}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={newLaunchSlider.onScroll}
-            renderItem={({ item }) => {
-              return (
-                <View style={{ width: screenWidth }}>
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: contentWidth }}>
+            <FlatList
+              ref={kumkumadiSlider.ref}
+              data={kumkumadiProducts}
+              keyExtractor={(item) => item._id || item.id || item.slug}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={kumkumadiSlider.onScroll}
+              renderItem={({ item }) => (
+                <View style={{ width: productCardWidth, marginLeft: productCardsPerView > 1 ? productCardGap : 0 }}>
                   <ProductCardMini
                     product={item}
                     containerClassName="w-full"
@@ -1986,28 +1920,105 @@ export default function HomeScreen() {
                     }}
                   />
                 </View>
-              );
-            }}
-          />
-          {/* Arrows centered on image */}
+              )}
+            />
+          </View>
+          {kumkumadiProducts.length > 1 ? (
+            <>
+              <Pressable 
+                onPress={kumkumadiSlider.scrollPrev} 
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={{ position: 'absolute', left: 8 * scale, top: 220 * scale - 20 * scale, zIndex: 10 }}
+              >
+                <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-back" size={22 * scale} color="#111" />
+                </View>
+              </Pressable>
+              <Pressable 
+                onPress={kumkumadiSlider.scrollNext} 
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={{ position: 'absolute', right: 8 * scale, top: 220 * scale - 20 * scale, zIndex: 10 }}
+              >
+                <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-forward" size={22 * scale} color="#111" />
+                </View>
+              </Pressable>
+            </>
+          ) : null}
+        </View>
+      )}
+
+      <SectionHeader title="New Launches" actionText="VIEW ALL" />
+
+      {isNewLaunchesLoading ? (
+        <SkeletonProductMini />
+      ) : (
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: contentWidth }}>
+            <FlatList
+              ref={newLaunchSlider.ref}
+              data={newLaunches}
+              keyExtractor={(item) => String(item._id || item.id || item.slug)}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={newLaunchSlider.onScroll}
+              renderItem={({ item }) => {
+                return (
+                  <View style={{ width: productCardWidth, marginLeft: productCardsPerView > 1 ? productCardGap : 0 }}>
+                    <ProductCardMini
+                      product={item}
+                      containerClassName="w-full"
+                      containerStyle={{ width: '100%', marginRight: 0 }}
+                      onPress={() => {
+                        const navId = item.slug || item._id || item.id;
+                        if (navId) {
+                          navigation.navigate('ProductDetails', { idOrSlug: String(navId) });
+                        }
+                      }}
+                      promoEndTime={
+                        promoEndTimeByKey[String(item._id || item.id || '')] ||
+                        promoEndTimeByKey[String(item.slug || '')] ||
+                        undefined
+                      }
+                      onAddToCart={item.stock !== undefined && item.stock <= 0 ? undefined : () => {
+                        playAddToCartSound();
+                        dispatch(
+                          addToCart({
+                            id: String(item._id || item.id || item.slug),
+                            name: item.name,
+                            price: item.discountedPrice ?? item.price,
+                            originalPrice: item.price,
+                            discountedPrice: item.discountedPrice ?? null,
+                            imageUrl: toAbsoluteUrl(item.imageUrl || item.images?.[0]),
+                            qty: 1,
+                          })
+                        );
+                      }}
+                    />
+                  </View>
+                );
+              }}
+            />
+          </View>
           {newLaunches.length > 1 ? (
             <>
               <Pressable 
                 onPress={newLaunchSlider.scrollPrev} 
-                hitSlop={10}
-                style={{ position: 'absolute', left: 8, top: 220 - 20, zIndex: 10 }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={{ position: 'absolute', left: 8 * scale, top: 220 * scale - 20 * scale, zIndex: 10 }}
               >
-                <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
-                  <Ionicons name="chevron-back" size={22} color="#111" />
+                <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-back" size={22 * scale} color="#111" />
                 </View>
               </Pressable>
               <Pressable 
                 onPress={newLaunchSlider.scrollNext} 
-                hitSlop={10}
-                style={{ position: 'absolute', right: 8, top: 220 - 20, zIndex: 10 }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={{ position: 'absolute', right: 8 * scale, top: 220 * scale - 20 * scale, zIndex: 10 }}
               >
-                <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
-                  <Ionicons name="chevron-forward" size={22} color="#111" />
+                <View style={{ width: 36 * scale, height: 36 * scale, borderRadius: 18 * scale, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-forward" size={22 * scale} color="#111" />
                 </View>
               </Pressable>
             </>
@@ -2023,9 +2034,7 @@ export default function HomeScreen() {
         </View>
         
         {isCarouselLoading ? (
-          <View className="h-40 items-center justify-center">
-            <ActivityIndicator />
-          </View>
+          <SkeletonVideoCard />
         ) : resolvedHomeVideos.length === 0 ? (
           <View className="px-4">
             <View className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
@@ -2034,23 +2043,25 @@ export default function HomeScreen() {
             </View>
           </View>
         ) : (
-          <FlatList
-            data={resolvedHomeVideos}
-            keyExtractor={(i) => i.id}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 0 }}
-            renderItem={({ item }) => (
-              <View style={{ width: screenWidth }}>
-                <VideoCarouselCard 
-                  item={item} 
-                  cardWidth={screenWidth} 
-                  horizontalPadding={0} 
-                />
-              </View>
-            )}
-          />
+          <View style={{ alignItems: 'center' }}>
+            <FlatList
+              data={resolvedHomeVideos}
+              keyExtractor={(i) => i.id}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 0 }}
+              renderItem={({ item }) => (
+                <View style={{ width: contentWidth }}>
+                  <VideoCarouselCard 
+                    item={item} 
+                    cardWidth={contentWidth} 
+                    horizontalPadding={0} 
+                  />
+                </View>
+              )}
+            />
+          </View>
         )}
         
         {/* Pagination dots for videos */}
@@ -2101,9 +2112,7 @@ export default function HomeScreen() {
         </ScrollView>
 
         {isTabLoading ? (
-          <View className="h-40 items-center justify-center">
-            <ActivityIndicator />
-          </View>
+          <SkeletonProductMini />
         ) : (
           <View className="relative px-0">
             <FlatList
@@ -2115,7 +2124,7 @@ export default function HomeScreen() {
               scrollEventThrottle={16}
               onScroll={tabSlider.onScroll}
               renderItem={({ item }) => (
-                <View style={{ width: screenWidth }}>
+                <View style={{ width: productCardWidth, marginLeft: productCardsPerView > 1 ? productCardGap : 0 }}>
                   <ProductCardMini
                     product={item}
                     containerClassName="w-full"
@@ -2154,7 +2163,7 @@ export default function HomeScreen() {
               <>
                 <Pressable 
                   onPress={tabSlider.scrollPrev} 
-                  hitSlop={10}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   style={{ position: 'absolute', left: 8, top: 220 - 20, zIndex: 10 }}
                 >
                   <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
@@ -2163,7 +2172,7 @@ export default function HomeScreen() {
                 </Pressable>
                 <Pressable 
                   onPress={tabSlider.scrollNext} 
-                  hitSlop={10}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   style={{ position: 'absolute', right: 8, top: 220 - 20, zIndex: 10 }}
                 >
                   <View className="w-10 h-10 rounded-full bg-white items-center justify-center shadow-md">
@@ -2181,76 +2190,75 @@ export default function HomeScreen() {
       <SectionHeader title="What Our Customers Say" />
 
       {isTestimonialsLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonTestimonial />
       ) : (
-        <View className="relative mb-6">
-          <FlatList
-            ref={testimonialsSlider.ref}
-            data={testimonials}
-            keyExtractor={(t) => String(t.id || t._id || t.name)}
-            horizontal
-            pagingEnabled
-            snapToInterval={fullWidthCardPitch}
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={testimonialsSlider.onScroll}
-            contentContainerStyle={{ paddingHorizontal: 0 }}
-            renderItem={({ item }) => (
-              <View style={{ width: largeCardOuterWidth, paddingHorizontal: largeCardInnerPadding }}>
-                <View 
-                  className="rounded-3xl bg-zinc-50 p-6 border border-zinc-100" 
-                  style={{ 
-                    width: largeCardWidth,
-                    shadowColor: '#000',
-                    shadowOffset: { width: 0, height: 4 },
-                    shadowOpacity: 0.05,
-                    shadowRadius: 10,
-                    elevation: 2,
-                  }}
-                >
-                  <View className="flex-row items-center mb-4">
-                    <View className="w-12 h-12 rounded-full bg-primary/10 items-center justify-center mr-3">
-                      <Text className="text-primary font-bold text-lg">
-                        {(item.name || 'U').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <View>
-                      <Text className="text-zinc-900 font-bold text-base">{item.name}</Text>
-                      <View className="flex-row mt-0.5">
-                        {[...Array(5)].map((_, i) => (
-                          <Ionicons 
-                            key={i}
-                            name={i < (item.rating || 5) ? "star" : "star-outline"} 
-                            size={12} 
-                            color="#ad3132" 
-                            style={{ marginRight: 2 }}
-                          />
-                        ))}
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: contentWidth }}>
+            <FlatList
+              ref={testimonialsSlider.ref}
+              data={testimonials}
+              keyExtractor={(t) => String(t.id || t._id || t.name)}
+              horizontal
+              pagingEnabled
+              snapToInterval={fullWidthCardPitch}
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={testimonialsSlider.onScroll}
+              contentContainerStyle={{ paddingHorizontal: 0 }}
+              renderItem={({ item }) => (
+                <View style={{ width: largeCardOuterWidth, paddingHorizontal: largeCardInnerPadding }}>
+                  <View 
+                    className="rounded-3xl bg-zinc-50 p-6 border border-zinc-100" 
+                    style={{ 
+                      width: largeCardWidth,
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: 4 },
+                      shadowOpacity: 0.05,
+                      shadowRadius: 10,
+                      elevation: 2,
+                    }}
+                  >
+                    <View className="flex-row items-center mb-4">
+                      <View className="w-12 h-12 rounded-full bg-rose-100 items-center justify-center mr-3">
+                        <Text className="text-rose-700 font-bold text-lg">
+                          {(item.name || 'U').charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View>
+                        <Text className="text-zinc-900 font-bold text-base">{item.name}</Text>
+                        <View className="flex-row mt-0.5">
+                          {[...Array(5)].map((_, i) => (
+                            <Ionicons 
+                              key={i}
+                              name={i < (item.rating || 5) ? "star" : "star-outline"} 
+                              size={12} 
+                              color="#ad3132" 
+                              style={{ marginRight: 2 }}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                      <View className="ml-auto">
+                        <Ionicons name="chatbox-ellipses" size={24} color="#ad3132" style={{ opacity: 0.1 }} />
                       </View>
                     </View>
-                    <View className="ml-auto">
-                      <Ionicons name="chatbox-ellipses" size={24} color="#ad3132" style={{ opacity: 0.1 }} />
+                    
+                    <Text className="text-zinc-600 leading-6 italic" numberOfLines={5}>
+                      "{item.content}"
+                    </Text>
+                    
+                    <View className="mt-4 pt-4 border-t border-zinc-100 flex-row items-center">
+                      <Ionicons name="checkmark-circle" size={16} color="#059669" />
+                      <Text className="text-emerald-600 text-xs font-semibold ml-1 uppercase tracking-tighter">
+                        Verified Buyer
+                      </Text>
                     </View>
                   </View>
-                  
-                  <Text className="text-zinc-600 leading-6 italic" numberOfLines={5}>
-                    "{item.content}"
-                  </Text>
-                  
-                  <View className="mt-4 pt-4 border-t border-zinc-100 flex-row items-center">
-                    <Ionicons name="checkmark-circle" size={16} color="#059669" />
-                    <Text className="text-emerald-600 text-xs font-semibold ml-1 uppercase tracking-tighter">
-                      Verified Buyer
-                    </Text>
-                  </View>
                 </View>
-              </View>
-            )}
-          />
-
+              )}
+            />
+          </View>
           {testimonials.length > 2 ? (
             <View style={arrowOverlayStyle} pointerEvents="box-none">
               <ArrowButton direction="left" onPress={testimonialsSlider.scrollPrev} />
@@ -2260,58 +2268,57 @@ export default function HomeScreen() {
         </View>
       )}
 
-      <SectionHeader title="Kama Blog" actionText="Explore All" />
+      <SectionHeader title="Kama Blog" actionText="Explore All" onActionPress={() => navigation.navigate('Blogs')} />
 
       {isBlogsLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonBlogCard />
       ) : (
-        <View className="relative">
-          <FlatList
-            ref={blogsSlider.ref}
-            data={blogs}
-            keyExtractor={(b) => b._id || b.slug}
-            horizontal
-            pagingEnabled
-            snapToInterval={fullWidthCardPitch}
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={blogsSlider.onScroll}
-            contentContainerStyle={{ paddingHorizontal: 0 }}
-            renderItem={({ item }) => {
-              const src = toAbsoluteUrl(item.imageUrl || '/uploads/blog-default-banner.jpg');
-              return (
-                <View style={{ width: largeCardOuterWidth, paddingHorizontal: largeCardInnerPadding }}>
-                  <Pressable
-                    onPress={() => navigation.navigate('BlogDetails', { slug: item.slug })}
-                    className="rounded-2xl overflow-hidden border border-zinc-200 bg-white"
-                    style={{ width: largeCardWidth }}
-                    hitSlop={10}
-                  >
-                    {src ? (
-                      <Image source={{ uri: src }} style={{ width: '100%', height: 190 }} resizeMode="cover" />
-                    ) : (
-                      <View style={{ width: '100%', height: 190 }} />
-                    )}
-                    <View className="p-4">
-                      <Text className="text-zinc-900 font-semibold" numberOfLines={2}>
-                        {item.title}
-                      </Text>
-                      <Text className="text-zinc-600 text-sm mt-2" numberOfLines={2}>
-                        {item.summary}
-                      </Text>
-                      <Text className="text-zinc-400 text-xs mt-2">
-                        {new Date(item.publishedAt).toLocaleDateString()}
-                      </Text>
-                    </View>
-                  </Pressable>
-                </View>
-              );
-            }}
-          />
-
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: contentWidth }}>
+            <FlatList
+              ref={blogsSlider.ref}
+              data={blogs}
+              keyExtractor={(b) => b._id || b.slug}
+              horizontal
+              pagingEnabled
+              snapToInterval={fullWidthCardPitch}
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={blogsSlider.onScroll}
+              contentContainerStyle={{ paddingHorizontal: 0 }}
+              renderItem={({ item }) => {
+                const src = toAbsoluteUrl(item.imageUrl || '/uploads/blog-default-banner.jpg');
+                return (
+                  <View style={{ width: largeCardOuterWidth, paddingHorizontal: largeCardInnerPadding }}>
+                    <Pressable
+                      onPress={() => navigation.navigate('BlogDetails', { slug: item.slug })}
+                      className="rounded-2xl overflow-hidden border border-zinc-200 bg-white"
+                      style={{ width: largeCardWidth }}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      {src ? (
+                        <Image source={{ uri: src }} style={{ width: '100%', height: 190 }} resizeMode="cover" />
+                      ) : (
+                        <View style={{ width: '100%', height: 190 }} />
+                      )}
+                      <View className="p-4">
+                        <Text className="text-zinc-900 font-semibold" numberOfLines={2}>
+                          {item.title}
+                        </Text>
+                        <Text className="text-zinc-600 text-sm mt-2" numberOfLines={2}>
+                          {item.summary}
+                        </Text>
+                        <Text className="text-zinc-400 text-xs mt-2">
+                          {new Date(item.publishedAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                );
+              }}
+            />
+          </View>
           {blogs.length > 2 ? (
             <View style={arrowOverlayStyle} pointerEvents="box-none">
               <ArrowButton direction="left" onPress={blogsSlider.scrollPrev} />
@@ -2321,24 +2328,44 @@ export default function HomeScreen() {
         </View>
       )}
 
-      <View className="mt-10 mx-4 rounded-2xl bg-[#558076] p-6">
-        <Text className="text-white text-xl font-semibold text-center">Join Our Newsletter</Text>
-        <Text className="text-white/80 text-sm text-center mt-2">
-          Subscribe to receive updates, access to exclusive deals, and more.
-        </Text>
-        <View className="mt-5">
-          <TextInput
-            value={newsletterEmail}
-            onChangeText={setNewsletterEmail}
-            placeholder="Enter your email"
-            placeholderTextColor="#e5e7eb"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            className="bg-white rounded-xl px-4 py-3 text-zinc-900"
-          />
-          <Pressable className="mt-3 bg-black rounded-xl py-3 items-center">
-            <Text className="text-white font-semibold">Subscribe</Text>
-          </Pressable>
+      <View style={{ alignItems: 'center', marginTop: 40 * scale, marginHorizontal: 16 * scale }}>
+        <View style={{ 
+          width: Math.min(contentWidth, 600), 
+          borderRadius: 16 * scale, 
+          backgroundColor: '#558076', 
+          padding: 24 * scale 
+        }}>
+          <Text style={{ color: '#fff', fontSize: 20 * scale, fontWeight: '700', textAlign: 'center' }}>Join Our Newsletter</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14 * scale, textAlign: 'center', marginTop: 8 * scale }}>
+            Subscribe to receive updates, access to exclusive deals, and more.
+          </Text>
+          <View style={{ marginTop: 20 * scale }}>
+            <TextInput
+              value={newsletterEmail}
+              onChangeText={setNewsletterEmail}
+              placeholder="Enter your email"
+              placeholderTextColor="#e5e7eb"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              style={{ 
+                backgroundColor: '#fff', 
+                borderRadius: 12 * scale, 
+                paddingHorizontal: 16 * scale, 
+                paddingVertical: 12 * scale, 
+                color: '#0f172a',
+                fontSize: 16 * scale
+              }}
+            />
+            <Pressable style={{ 
+              marginTop: 12 * scale, 
+              backgroundColor: '#000', 
+              borderRadius: 12 * scale, 
+              paddingVertical: 12 * scale, 
+              alignItems: 'center' 
+            }}>
+              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 * scale }}>Subscribe</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -2364,35 +2391,38 @@ export default function HomeScreen() {
       <SectionHeader title="Explore & Shop" />
 
       {isExploreLoading ? (
-        <View className="h-40 items-center justify-center">
-          <ActivityIndicator />
-        </View>
+        <SkeletonExploreCard />
       ) : resolvedExploreItems.length === 0 ? (
         <View className="px-4">
           <View className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
-            <Text className="text-sm font-semibold text-zinc-900">No videos available right now.</Text>
-            <Text className="text-xs text-zinc-600 mt-1">Please check back soon.</Text>
           </View>
+          {testimonials.length > 2 ? (
+            <View style={arrowOverlayStyle} pointerEvents="box-none">
+              <ArrowButton direction="left" onPress={testimonialsSlider.scrollPrev} />
+              <ArrowButton direction="right" onPress={testimonialsSlider.scrollNext} />
+            </View>
+          ) : null}
         </View>
       ) : (
-        <View className="relative">
-          <FlatList
-            ref={exploreSlider.ref}
-            data={resolvedExploreItems}
-            keyExtractor={(i) => i.id}
-            horizontal
-            pagingEnabled
-            snapToInterval={fullWidthCardPitch}
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={exploreSlider.onScroll}
-            contentContainerStyle={{ paddingHorizontal: 0 }}
-            renderItem={({ item }) => (
-              <ExploreVideoCard item={item} cardWidth={largeCardOuterWidth} horizontalPadding={largeCardInnerPadding} />
-            )}
-          />
-
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: contentWidth }}>
+            <FlatList
+              ref={exploreSlider.ref}
+              data={resolvedExploreItems}
+              keyExtractor={(i) => i.id}
+              horizontal
+              pagingEnabled
+              snapToInterval={fullWidthCardPitch}
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={exploreSlider.onScroll}
+              contentContainerStyle={{ paddingHorizontal: 0 }}
+              renderItem={({ item }) => (
+                <ExploreVideoCard item={item} cardWidth={largeCardOuterWidth} horizontalPadding={largeCardInnerPadding} />
+              )}
+            />
+          </View>
           {resolvedExploreItems.length > 2 ? (
             <View style={arrowOverlayStyle} pointerEvents="box-none">
               <ArrowButton direction="left" onPress={exploreSlider.scrollPrev} />

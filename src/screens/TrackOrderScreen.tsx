@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { apiRequest } from '../lib/api';
+import MobileHeader from '../components/MobileHeader';
 import { ScrollView } from '../components/UniversalScrollView';
 
 type TrackingActivity = {
@@ -99,34 +100,19 @@ export default function TrackOrderScreen() {
   const isLoading = isOrderLoading || isTrackingLoading;
   const trackingData = tracking?.data;
   const activities = trackingData?.activities || [];
+  const hasContent = !isLoading && (order || tracking);
+  const statusColor = getStatusColor(trackingData?.status || order?.status);
 
-  if (isLoading) {
-    return (
-      <SafeAreaView className="flex-1 bg-white" edges={['top']}>
+  return (
+    <SafeAreaView className={hasContent ? 'flex-1 bg-zinc-50' : 'flex-1 bg-white'} edges={['bottom']}>
+      <MobileHeader title="Track Order" showBack onBack={() => navigation.goBack()} />
+      {isLoading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#ad3132" />
           <Text className="text-zinc-600 mt-4">Fetching tracking info...</Text>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  const statusColor = getStatusColor(trackingData?.status || order?.status);
-
-  return (
-    <SafeAreaView className="flex-1 bg-zinc-50" edges={['top']}>
-      {/* Header */}
-      <View className="bg-white border-b border-zinc-200">
-        <View className="flex-row items-center px-4 py-3">
-          <Pressable onPress={() => navigation.goBack()} hitSlop={10} className="w-10 h-10 items-center justify-center -ml-2">
-            <Ionicons name="chevron-back" size={24} color="#18181b" />
-          </Pressable>
-          <View className="flex-1 ml-2">
-            <Text className="text-lg font-semibold text-zinc-900">Track Order</Text>
-            <Text className="text-xs text-zinc-500">#{order?.orderNumber || orderId}</Text>
-          </View>
-        </View>
-      </View>
+      ) : hasContent ? (
+    <React.Fragment>
 
       <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 32 }}>
         {/* Current Status Card */}
@@ -255,6 +241,8 @@ export default function TrackOrderScreen() {
           </Pressable>
         </View>
       </ScrollView>
+    </React.Fragment>
+      ) : null}
     </SafeAreaView>
   );
 }

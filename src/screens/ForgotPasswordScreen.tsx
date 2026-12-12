@@ -50,7 +50,7 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
       <MobileHeader title="Forgot Password" showBack onBack={() => navigation.goBack()} />
 
       <KeyboardAvoidingView

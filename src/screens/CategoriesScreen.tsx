@@ -1,8 +1,10 @@
 import React from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import { apiRequest } from '../lib/api';
+import MobileHeader from '../components/MobileHeader';
 
 type Category = {
   id: string;
@@ -31,48 +33,52 @@ export default function CategoriesScreen() {
   });
 
   return (
-    <View className="flex-1 bg-white pt-14">
-      <View className="px-4">
-        <Text className="text-2xl font-bold text-zinc-900">Categories</Text>
-        <Text className="text-zinc-600 mt-2">Browse by category</Text>
-      </View>
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
+      <MobileHeader title="Categories" />
 
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator />
+      <View className="flex-1 bg-white">
+        <View className="px-4">
+          <Text className="text-2xl font-bold text-zinc-900">Categories</Text>
+          <Text className="text-zinc-600 mt-2">Browse by category</Text>
         </View>
-      ) : (
-        <FlatList
-          data={categories}
-          keyExtractor={(c) => c.id || c._id || c.slug}
-          numColumns={2}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 160 }}
-          columnWrapperStyle={{ gap: 12 }}
-          renderItem={({ item }) => {
-            const src = toAbsoluteUrl(item.mobileImageUrl || item.imageUrl || item.desktopImageUrl);
 
-            return (
-              <Pressable
-                onPress={() => navigation.navigate('CategoryProducts', { slug: item.slug })}
-                className="flex-1 mb-4"
-              >
-                <View className="rounded-2xl overflow-hidden bg-zinc-100">
-                  {src ? (
-                    <Image source={{ uri: src }} style={{ width: '100%', height: 160 }} resizeMode="cover" />
-                  ) : (
-                    <View style={{ width: '100%', height: 160 }} />
-                  )}
-                  <View className="absolute inset-0 bg-black/25 items-center justify-center px-3">
-                    <Text className="text-white font-semibold uppercase tracking-wider text-sm text-center" numberOfLines={2}>
-                      {item.name}
-                    </Text>
+        {isLoading ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator />
+          </View>
+        ) : (
+          <FlatList
+            data={categories}
+            keyExtractor={(c) => c.id || c._id || c.slug}
+            numColumns={2}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 160 }}
+            columnWrapperStyle={{ gap: 12 }}
+            renderItem={({ item }) => {
+              const src = toAbsoluteUrl(item.mobileImageUrl || item.imageUrl || item.desktopImageUrl);
+
+              return (
+                <Pressable
+                  onPress={() => navigation.navigate('CategoryProducts', { slug: item.slug })}
+                  className="flex-1 mb-4"
+                >
+                  <View className="rounded-2xl overflow-hidden bg-zinc-100">
+                    {src ? (
+                      <Image source={{ uri: src }} style={{ width: '100%', height: 160 }} resizeMode="cover" />
+                    ) : (
+                      <View style={{ width: '100%', height: 160 }} />
+                    )}
+                    <View className="absolute inset-0 bg-black/25 items-center justify-center px-3">
+                      <Text className="text-white font-semibold uppercase tracking-wider text-sm text-center" numberOfLines={2}>
+                        {item.name}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              </Pressable>
-            );
-          }}
-        />
-      )}
-    </View>
+                </Pressable>
+              );
+            }}
+          />
+        )}
+      </View>
+    </SafeAreaView>
   );
-}
+ }

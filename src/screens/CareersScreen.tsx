@@ -189,14 +189,14 @@ export default function CareersScreen() {
         >
           <View className="flex-row items-start justify-between">
             <View className="flex-1 pr-2">
-              <View className="flex-row items-center gap-2 mb-2">
-                <Text className="text-lg font-bold text-zinc-900">{career.position}</Text>
+              <View className="flex-row items-center mb-2">
+                <Text className="text-lg font-bold text-zinc-900 mr-2">{career.position}</Text>
                 <View className="bg-zinc-100 px-2 py-1 rounded">
                   <Text className="text-xs text-zinc-700">{career.department}</Text>
                 </View>
               </View>
-              <View className="flex-row flex-wrap gap-3">
-                <View className="flex-row items-center">
+              <View className="flex-row flex-wrap">
+                <View className="flex-row items-center mr-3 mb-1">
                   <Ionicons name="location-outline" size={14} color="#666" />
                   <Text className="text-sm text-zinc-600 ml-1">{career.location || 'Remote'}</Text>
                 </View>
@@ -250,9 +250,9 @@ export default function CareersScreen() {
             {career.benefits?.length > 0 && (
               <View className="mb-4">
                 <Text className="font-bold text-zinc-900 mb-2">Benefits:</Text>
-                <View className="flex-row flex-wrap gap-2">
+                <View className="flex-row flex-wrap">
                   {career.benefits.map((benefit, idx) => (
-                    <View key={idx} className="bg-green-50 px-3 py-1 rounded-full border border-green-200">
+                    <View key={idx} className="bg-green-50 px-3 py-1 rounded-full border border-green-200 mr-2 mb-2">
                       <Text className="text-green-700 text-xs">{benefit}</Text>
                     </View>
                   ))}
@@ -275,7 +275,7 @@ export default function CareersScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-zinc-50">
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-zinc-50">
       <MobileHeader title="Careers" showBack />
 
       <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
@@ -300,8 +300,8 @@ export default function CareersScreen() {
 
         {/* Why Join Us */}
         <Text className="text-xl font-bold text-zinc-900 mb-4">Why Join Shiv Ayurveda?</Text>
-        <View className="flex-row flex-wrap gap-3 mb-6">
-          <View className="bg-white rounded-xl p-4 border border-zinc-200 flex-1 min-w-[140px]">
+        <View className="flex-row flex-wrap mb-6">
+          <View className="bg-white rounded-xl p-4 border border-zinc-200 flex-1 min-w-[140px] mr-3 mb-3">
             <View className="w-10 h-10 bg-[#ad3132]/10 rounded-full items-center justify-center mb-3">
               <Ionicons name="school" size={20} color="#ad3132" />
             </View>

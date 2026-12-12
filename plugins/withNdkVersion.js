@@ -1,6 +1,6 @@
 const { withAppBuildGradle, withGradleProperties } = require('@expo/config-plugins');
 
-const NDK_VERSION = '26.1.10909125';
+const NDK_VERSION = '26.3.11579264';
 
 /**
  * Config plugin to set NDK version for local Windows builds.

@@ -189,7 +189,7 @@ export default function SpinWebScreen() {
         </View>
         <Pressable
           onPress={() => navigation.goBack()}
-          hitSlop={12}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           style={styles.closeButton}
         >
           <Ionicons name="close" size={22} color="#111827" />
@@ -362,7 +362,7 @@ export default function SpinWebScreen() {
               setWinnerPrize(null);
               navigation.goBack();
             }}
-            hitSlop={12}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={styles.winCloseButton}
           >
             <View style={styles.winCloseInner}>

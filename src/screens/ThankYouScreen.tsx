@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import MobileHeader from '../components/MobileHeader';
 import { apiRequest } from '../lib/api';
 import SafeBottomBar from '../components/SafeBottomBar';
+import { recordError, trackThankYou } from '../lib/crashlyticsHelper';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -64,7 +65,19 @@ type OrderResponse = {
   items?: OrderItem[];
 };
 
-function toAbsoluteUrl(url?: string): string | undefined {
+function toAbsoluteUrl(input?: any): string | undefined {
+  if (!input) return undefined;
+
+  const url = (() => {
+    if (typeof input === 'string') return input;
+    if (Array.isArray(input)) return input.length ? input[0] : undefined;
+    if (typeof input === 'object') {
+      if (typeof input.cloud === 'string' && input.cloud) return input.cloud;
+      if (typeof input.local === 'string' && input.local) return input.local;
+    }
+    return undefined;
+  })();
+
   if (!url) return undefined;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
   const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
@@ -298,15 +311,22 @@ export default function ThankYouScreen() {
   const goToHome = () => navigation.navigate('Main', { screen: 'Home' });
 
   // Validate orderId before making API call
-  const isValidOrderId = Boolean(orderId && orderId !== 'undefined' && orderId.trim && orderId.trim());
+  const orderIdStr = orderId === null || orderId === undefined ? '' : String(orderId);
+  const isValidOrderId = Boolean(orderIdStr && orderIdStr !== 'undefined' && orderIdStr !== 'null' && orderIdStr.trim());
+
+  useEffect(() => {
+    if (isValidOrderId) {
+      trackThankYou.pageViewed(orderIdStr);
+    }
+  }, [isValidOrderId, orderIdStr]);
 
   const { data, isLoading, isError, error, refetch } = useQuery<OrderResponse>({
-    queryKey: ['order', orderId],
+    queryKey: ['order', orderIdStr],
     queryFn: async () => {
-      if (!orderId || orderId === 'undefined') {
+      if (!orderIdStr || orderIdStr === 'undefined' || orderIdStr === 'null') {
         throw new Error('Invalid order ID');
       }
-      return apiRequest<OrderResponse>('GET', `/api/orders/${encodeURIComponent(String(orderId))}`, undefined, { auth: false });
+      return apiRequest<OrderResponse>('GET', `/api/orders/${encodeURIComponent(orderIdStr)}`, undefined, { auth: false });
     },
     enabled: isValidOrderId,
     retry: 3,
@@ -314,9 +334,18 @@ export default function ThankYouScreen() {
     staleTime: 0,
   });
 
+  useEffect(() => {
+    if (isError && error) {
+      recordError(error, 'ThankYouScreen:orderFetch');
+    }
+  }, [isError, error]);
+
   // Backend returns order directly (not nested in 'order' property), with items included
-  const order = (data as any)?.order ? (data as any).order : data as any;
-  const items = useMemo(() => (data as any)?.items || [], [(data as any)?.items]);
+  const order = (data as any)?.order ? (data as any).order : (data as any);
+  const items = useMemo(() => {
+    const raw = (data as any)?.items ?? (order as any)?.items ?? [];
+    return Array.isArray(raw) ? raw.filter(Boolean) : [];
+  }, [data, order]);
   const shippingAddr = useMemo(() => normalizeAddress((order as any)?.shippingAddress), [order]);
 
   // Hide confetti and overlay after animation
@@ -332,24 +361,22 @@ export default function ThankYouScreen() {
   // Confetti colors matching web theme
   const confettiColors = ['#8B4513', '#A0522D', '#D4A574', '#5C3D2E', '#D2B48C', '#22c55e', '#3b82f6'];
 
-  if (isLoading) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-[#faf8f5]">
-        <MobileHeader title="Thank You" showBack onBack={goToHome} />
+  const isLoadingState = !!isLoading;
+  const isInvalidState = !isLoadingState && !isValidOrderId;
+  const isErrorState = !isLoadingState && !isInvalidState && (!!isError || !order);
+  const hasContent = !isLoadingState && !isInvalidState && !isErrorState;
+
+  return (
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-[#faf8f5]">
+      <MobileHeader title="Thank You" showBack onBack={goToHome} />
+
+      {isLoadingState ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#8B4513" />
           <Text className="text-zinc-600 mt-4">Loading your order details...</Text>
-          <Text className="text-zinc-400 text-xs mt-2">Order ID: {orderId || 'Loading...'}</Text>
+          <Text className="text-zinc-400 text-xs mt-2">Order ID: {orderIdStr || 'Loading...'}</Text>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  // Handle missing or invalid orderId
-  if (!isValidOrderId) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-[#faf8f5]">
-        <MobileHeader title="Thank You" showBack onBack={goToHome} />
+      ) : isInvalidState ? (
         <View className="flex-1 px-4 items-center justify-center">
           <Ionicons name="alert-circle-outline" size={64} color="#ca8a04" />
           <Text className="text-xl font-semibold text-zinc-900 mt-4">Order Processing</Text>
@@ -360,22 +387,15 @@ export default function ThankYouScreen() {
             <Text className="text-white font-semibold">Return to Home</Text>
           </Pressable>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (isError || !order) {
-    return (
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-[#faf8f5]">
-        <MobileHeader title="Thank You" showBack onBack={goToHome} />
+      ) : isErrorState ? (
         <View className="flex-1 px-4 items-center justify-center">
           <Ionicons name="alert-circle-outline" size={64} color="#ef4444" />
           <Text className="text-xl font-semibold text-zinc-900 mt-4">Order Not Found</Text>
           <Text className="text-zinc-600 mt-2 text-center">
-            {error?.message || `The order with ID ${orderId || 'unknown'} could not be found.`}
+            {error?.message || `The order with ID ${orderIdStr || 'unknown'} could not be found.`}
           </Text>
-          <View className="flex-row gap-3 mt-6">
-            <Pressable onPress={() => refetch()} className="bg-zinc-200 rounded-2xl py-4 px-6">
+          <View className="flex-row mt-6">
+            <Pressable onPress={() => refetch()} className="bg-zinc-200 rounded-2xl py-4 px-6 mr-3">
               <Text className="text-zinc-900 font-semibold">Retry</Text>
             </Pressable>
             <Pressable onPress={goToHome} className="bg-[#8B4513] rounded-2xl py-4 px-6">
@@ -383,12 +403,8 @@ export default function ThankYouScreen() {
             </Pressable>
           </View>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-[#faf8f5]">
+      ) : (
+      <React.Fragment>
       {/* Full page celebration overlay */}
       {showOverlay && (
         <View 
@@ -424,8 +440,6 @@ export default function ThankYouScreen() {
         </View>
       )}
 
-      <MobileHeader title="Thank You" showBack onBack={goToHome} />
-
       <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 100 }}>
         <View className="px-4 pt-6">
           {/* Success Header */}
@@ -459,7 +473,7 @@ export default function ThankYouScreen() {
                     <View className="ml-3">
                       <Text className="text-white/70 text-xs">Order Number</Text>
                       <Text className="text-white font-mono text-lg font-semibold">
-                        #{order.orderNumber || order.id}
+                        #{order.orderNumber || (order as any)?._id || order.id || orderIdStr}
                       </Text>
                     </View>
                   </View>
@@ -484,10 +498,16 @@ export default function ThankYouScreen() {
                 
                 <View className="space-y-3">
                   {items.map((it: any, index: number) => {
-                    const img = toAbsoluteUrl(it.product?.images?.[0] || '');
-                    const lineTotal = (it.price || 0) * (it.quantity || 0);
+                    const safeIt = it ?? {};
+                    const img = toAbsoluteUrl(
+                      safeIt?.product?.imageUrl ||
+                        safeIt?.product?.images?.[0] ||
+                        safeIt?.product?.images ||
+                        ''
+                    );
+                    const lineTotal = (safeIt?.price || 0) * (safeIt?.quantity || 0);
                     return (
-                      <FadeInView key={it.id} delay={150 + index * 50}>
+                      <FadeInView key={String(safeIt?.id || safeIt?._id || safeIt?.productId || index)} delay={150 + index * 50}>
                         <View className="flex-row items-center p-3 bg-[#faf8f5] rounded-xl">
                           <View className="w-14 h-14 rounded-lg bg-[#f5f0eb] overflow-hidden">
                             {img ? (
@@ -500,9 +520,9 @@ export default function ThankYouScreen() {
                           </View>
                           <View className="flex-1 ml-3">
                             <Text className="text-[#5C3D2E] font-medium" numberOfLines={2}>
-                              {it.product?.name || it.productId}
+                              {safeIt?.product?.name || safeIt?.productId || ''}
                             </Text>
-                            <Text className="text-[#8B7355] text-sm">Qty: {it.quantity}</Text>
+                            <Text className="text-[#8B7355] text-sm">Qty: {safeIt?.quantity ?? ''}</Text>
                           </View>
                           <Text className="text-[#5C3D2E] font-semibold">{formatINR(lineTotal)}</Text>
                         </View>
@@ -515,9 +535,9 @@ export default function ThankYouScreen() {
           </FadeInView>
 
           {/* Order Details Grid */}
-          <View className="flex-row gap-4 mb-6">
+          <View className="flex-row mb-6">
             {/* Payment Details */}
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1 }} className="mr-4">
               <View className="bg-white rounded-2xl shadow-lg p-5">
                 <Text className="text-base font-semibold text-[#5C3D2E] mb-3 flex items-center">
                   <Ionicons name="card-outline" size={18} color="#5C3D2E" /> Payment
@@ -608,8 +628,8 @@ export default function ThankYouScreen() {
           <FadeInView delay={350}>
             <View className="bg-gradient-to-r from-[#8B4513]/10 to-[#A0522D]/10 rounded-2xl p-5 mb-6">
               <Text className="text-base font-semibold text-[#5C3D2E] mb-3">Need Help?</Text>
-              <View className="flex-row gap-3">
-                <Pressable className="flex-1 flex-row items-center bg-white p-3 rounded-xl">
+              <View className="flex-row">
+                <Pressable className="flex-1 flex-row items-center bg-white p-3 rounded-xl mr-3">
                   <Ionicons name="mail-outline" size={20} color="#8B4513" />
                   <View className="ml-2">
                     <Text className="text-[#5C3D2E] font-medium text-sm">Email Support</Text>
@@ -630,7 +650,7 @@ export default function ThankYouScreen() {
       </ScrollView>
 
       <SafeBottomBar absolute className="border-t border-zinc-200 bg-white px-4 py-4">
-        <Pressable onPress={goToHome} className="rounded-2xl overflow-hidden" hitSlop={10}>
+        <Pressable onPress={goToHome} className="rounded-2xl overflow-hidden" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <LinearGradient
             colors={['#8B4513', '#A0522D']}
             start={{ x: 0, y: 0 }}
@@ -642,6 +662,8 @@ export default function ThankYouScreen() {
           </LinearGradient>
         </Pressable>
       </SafeBottomBar>
+    </React.Fragment>
+      )}
     </SafeAreaView>
   );
 }

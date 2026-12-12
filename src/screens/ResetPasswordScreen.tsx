@@ -63,7 +63,7 @@ export default function ResetPasswordScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-white">
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-white">
       <MobileHeader title="Reset Password" showBack onBack={() => navigation.goBack()} />
 
       <View className="flex-1 px-6 pt-10">
@@ -107,7 +107,7 @@ export default function ResetPasswordScreen() {
           {loading ? <ActivityIndicator color="#fff" /> : <Text className="text-white font-semibold">Update Password</Text>}
         </Pressable>
 
-        <Pressable onPress={() => navigation.navigate('ForgotPassword')} className="items-center mt-6" hitSlop={10}>
+        <Pressable onPress={() => navigation.navigate('ForgotPassword')} className="items-center mt-6" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Text className="text-sm text-[#ad3132] font-semibold">Need a new reset link?</Text>
         </Pressable>
       </View>
