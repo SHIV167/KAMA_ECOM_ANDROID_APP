@@ -108,5 +108,4 @@ Local APK/AAB can also be produced via `cd android && ./gradlew assembleRelease`
 
 ## Notes
 
-- `*.zip` archives and local build logs are gitignored / kept out of the repo.
-- Prebuilt APK artifacts (`*.apk`) in the repo are release snapshots, not source.
+- `*.zip` archives are gitignored; APKs are tracked as release snapshots, not source.
